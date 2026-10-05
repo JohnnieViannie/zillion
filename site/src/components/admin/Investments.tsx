@@ -1,38 +1,19 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
+import { Banknote, Briefcase, Info, Plus, TrendingUp, Wallet } from 'lucide-react';
+import { PageHeader } from '../layout/DashboardLayout';
+import { Alert, Badge, Button, Card, CardFooter, DataTable, EmptyState, Input, Modal, Stepper, type Column } from '../ui';
+import { formatDate, formatUGX } from '../../lib/format';
+import { getStoredUser } from '../../lib/user';
+import type { InvestDataRow as InvestData, InvestmentRow as Investment, InvestmentTransaction as Transaction } from '../../types';
 
-// Define the types for investments, transactions, and invest data
-type Investment = {
-  id: string;
-  assets: string;
-  amountout: number;
-  created: number;
-};
-
-type Transaction = {
-  id: string;
-  type: string; // Could be 'cash in' or 'cash out'
-  amount: number;
-  date: number;
-};
-
-
-
-type InvestData = {
-  investment_id: string; // Ensure this property exists
-  original_investment: number;
-  investment_balance: number;
-  total_cash_out: number;
-  percentage_increase: number;
-  transactions: Transaction[]; // Ensure transactions is part of this type
-};
-// Define props type
 type InvestmentsProps = {
   Investment: Investment[];
   InvestData: InvestData[];
+  loading?: boolean;
 };
 
-function Investments({ Investment, InvestData }: InvestmentsProps) {
+function Investments({ Investment, InvestData, loading }: InvestmentsProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentInvestment, setCurrentInvestment] = useState<Investment | null>(null);
   const [investmentValue, setInvestmentValue] = useState('');
@@ -44,18 +25,14 @@ function Investments({ Investment, InvestData }: InvestmentsProps) {
   const [successMessage, setSuccessMessage] = useState('');
   const [email, setUserEmail] = useState('');
   const [isPartlyCashOut, setIsPartlyCashOut] = useState(true);
-  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false); // State for portfolio details modal
-  const [transactions, setTransactions] = useState<Transaction[]>([]); // Transactions for selected investment
-  const [isInterestModalOpen, setIsInterestModalOpen] = useState(false); // State for the "Add Interest" modal
-  const [interestAmount, setInterestAmount] = useState<number | string>(''); // Interest amount input state
-const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | null>(null);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [isInterestModalOpen, setIsInterestModalOpen] = useState(false);
+  const [interestAmount, setInterestAmount] = useState<number | string>('');
+  const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | null>(null);
 
   useEffect(() => {
-    const storedUserData = localStorage.getItem('userData');
-    if (storedUserData) {
-      const parsedUserData = JSON.parse(storedUserData);
-      setUserEmail(parsedUserData.user.email);
-    }
+    setUserEmail(getStoredUser().email ?? '');
   }, []);
 
   const openModal = (investment: Investment, isPartly: boolean) => {
@@ -67,9 +44,8 @@ const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | 
     setSuccessMessage('');
   };
 
-  const openDetailModal = async (investment: Investment) => {
+  const openDetailModal = (investment: Investment) => {
     const foundData = InvestData.find((data) => data.investment_id === investment.id);
-
     if (foundData) {
       setCurrentInvestment(investment);
       setCurrentInvestmentData(foundData);
@@ -84,6 +60,8 @@ const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | 
     setCurrentInvestment(investment);
     setIsInterestModalOpen(true);
     setInterestAmount('');
+    setPassword('');
+    setError('');
   };
 
   const closeInterestModal = () => {
@@ -96,20 +74,16 @@ const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | 
       setError('Please enter a valid interest amount.');
       return;
     }
-  
     setIsProcessing(true);
-  
     try {
       const requestData = {
         investmentId: currentInvestment?.id,
-        email: email,
+        email,
         amount: interestAmount,
-        password: password,
+        password,
         rate: 100,
       };
-  
       const response = await axios.post('https://zillioncapital.app/server/addIntrest.php', requestData);
-  
       if (response.data.status === 'success') {
         setSuccessMessage('Interest added successfully!');
         closeInterestModal();
@@ -117,9 +91,9 @@ const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | 
       } else {
         setError(response.data.message || 'Failed to add interest.');
       }
-    } catch (error) {
-      console.error('Error:', error);
-      if (error && typeof error === 'object' && 'code' in error && (error as any).code === 'ERR_NETWORK') {
+    } catch (err) {
+      console.error('Error:', err);
+      if (axios.isAxiosError(err) && err.code === 'ERR_NETWORK') {
         setError('Network error: Please check your internet connection or try again later.');
       } else {
         setError('There was an error processing your request.');
@@ -128,6 +102,7 @@ const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | 
       setIsProcessing(false);
     }
   };
+
   const closeModal = () => {
     setIsModalOpen(false);
     setInvestmentValue('');
@@ -151,9 +126,7 @@ const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | 
   };
 
   const handlePreviousStep = () => {
-    if (step > 1) {
-      setStep(step - 1);
-    }
+    if (step > 1) setStep(step - 1);
   };
 
   const handleCashOut = async () => {
@@ -161,22 +134,16 @@ const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | 
       setError('Please enter your password.');
       return;
     }
-
     setIsProcessing(true);
-
-    const url = isPartlyCashOut
-      ? 'https://zillioncapital.app/server/cashpart.php'
-      : 'https://zillioncapital.app/server/cashout.php';
-
+    const url = isPartlyCashOut ? 'https://zillioncapital.app/server/cashpart.php' : 'https://zillioncapital.app/server/cashout.php';
     try {
       const response = await axios.post(url, {
         investmentId: currentInvestment?.id,
         amount: investmentValue,
-        password: password,
-        email: email,
+        password,
+        email,
         rate: Rate,
       });
-
       if (response.data.status === 'success') {
         setSuccessMessage(isPartlyCashOut ? 'Partly cash out successful!' : 'Cash out successful!');
         closeModal();
@@ -184,226 +151,208 @@ const [currentInvestmentData, setCurrentInvestmentData] = useState<InvestData | 
       } else {
         setError(response.data.message || 'Cash out failed. Please try again.');
       }
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      console.error(err);
       setError('There was an error processing your request.');
     }
-
     setIsProcessing(false);
   };
 
-    return (
+  const columns: Column<Investment>[] = [
+    {
+      key: 'asset',
+      header: 'Asset',
+      primary: true,
+      render: (i) => (
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+            <Briefcase className="h-4 w-4" />
+          </span>
+          <span className="font-medium text-slate-900">{i.assets}</span>
+        </div>
+      ),
+    },
+    { key: 'amount', header: 'Amount invested', align: 'right', render: (i) => <span className="font-semibold text-slate-900">{formatUGX(i.amountout)}</span> },
+    { key: 'created', header: 'Created', render: (i) => <span className="text-slate-500">{i.created}</span> },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      actions: true,
+      render: (i) => (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={() => openDetailModal(i)} leftIcon={<Info className="h-4 w-4" />}>
+            Details
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => openInterestModal(i)} leftIcon={<Plus className="h-4 w-4" />}>
+            Interest
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => openModal(i, true)}>
+            Partial cash out
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => openModal(i, false)}>
+            Cash out all
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  const txColumns: Column<Transaction>[] = [
+    { key: 'type', header: 'Type', primary: true, render: (t) => <Badge tone={/out/i.test(t.type) ? 'slate' : 'accent'}>{t.type}</Badge> },
+    { key: 'amount', header: 'Amount', align: 'right', render: (t) => formatUGX(t.amount) },
+    { key: 'date', header: 'Date', render: (t) => formatDate(t.date) },
+  ];
+
+  return (
     <>
-      <div style={{ marginTop: '20px' }} className="card shadow border-0 mb-7">
-        <div className="card-header">
-          <h1 className="mb-0">Ongoing Investments</h1>
-        </div>
-        <div className="table-responsive">
-          <table className="table table-hover table-nowrap">
-            <thead className="thead-light">
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Amount invested</th>
-                <th scope="col">Created on</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Investment.map((loan, index) => (
-                <tr key={index}>
-                  <td>
-                    <a className="text-heading font-semibold" href="#">
-                      {loan.assets}
-                    </a>
-                  </td>
-                  <td>UGX {loan.amountout.toLocaleString()}</td>
-                  <td>{loan.created}</td>
-                  <td className="text-end">
-                    <button
-                      type="button"
-                      className=" left btn btn-sm btn-neutral"
-                      onClick={() => openModal(loan, true)}
-                    >
-                      Partly cash out
-                    </button>
-                  </td>
-                  <td className="text-end">
-                    <button
-                      type="button"
-                      className="left btn btn-sm btn-neutral"
-                      onClick={() => openModal(loan, false)}
-                    >
-                      Cash all out
-                    </button>
-                  </td>
-                                    <td className="text-end">
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-neutral"
-                      onClick={() => openInterestModal(loan)}
-                    >
-                      Add Interest
-                    </button>
-                  </td>
-                  <td className="text-end">
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-neutral"
-                      onClick={() => openDetailModal(loan)}
-                    >
-                      More Details
-                    </button>
-                  </td>
+      <PageHeader title="Investments" description="Track company investments, add interest and cash out returns." />
+      <Card className="overflow-hidden">
+        <DataTable
+          columns={columns}
+          rows={Investment}
+          rowKey={(i) => i.id}
+          loading={loading}
+          empty={<EmptyState icon={<Briefcase className="h-6 w-6" />} title="No investments yet" description="New investments created from the overview will appear here." />}
+        />
+        <CardFooter>
+          <span className="text-sm text-slate-500">Showing {Investment.length} investments</span>
+        </CardFooter>
+      </Card>
 
-                </tr>
+      <Modal
+        open={isModalOpen}
+        onClose={closeModal}
+        title={isPartlyCashOut ? 'Partial cash out' : 'Cash out all'}
+        description={currentInvestment?.assets}
+        icon={<Banknote className="h-5 w-5" />}
+        footer={
+          step === 1 ? (
+            <>
+              <Button variant="outline" onClick={closeModal}>
+                Cancel
+              </Button>
+              <Button onClick={handleNextStep}>Continue</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" onClick={handlePreviousStep}>
+                Back
+              </Button>
+              <Button onClick={handleCashOut} loading={isProcessing}>
+                {isProcessing ? 'Processing...' : 'Cash out'}
+              </Button>
+            </>
+          )
+        }
+      >
+        <Stepper steps={['Amount', 'Confirm']} current={step} />
+        <div className="space-y-4">
+          {step === 1 && (
+            <>
+              <Input
+                label={isPartlyCashOut ? 'Partial amount to cash out' : 'Full amount of the investment'}
+                type="number"
+                prefix="UGX"
+                value={investmentValue}
+                onChange={(e) => setInvestmentValue(e.target.value)}
+                placeholder="0"
+                autoFocus
+              />
+              <Input label="Interest rate (%)" type="number" value={Rate} onChange={(e) => setRate(e.target.value)} placeholder="e.g. 10" />
+            </>
+          )}
+          {step === 2 && (
+            <Input
+              label="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Confirm with your password"
+              autoFocus
+            />
+          )}
+          {error && <Alert tone="error">{error}</Alert>}
+          {successMessage && <Alert tone="success">{successMessage}</Alert>}
+        </div>
+      </Modal>
+
+      <Modal
+        open={isDetailModalOpen && !!currentInvestmentData}
+        onClose={closeDetailModal}
+        title={currentInvestment?.assets ?? 'Investment details'}
+        description="Performance and transaction history"
+        icon={<TrendingUp className="h-5 w-5" />}
+        size="lg"
+      >
+        {currentInvestmentData && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { label: 'Original', value: formatUGX(currentInvestmentData.original_investment), icon: <Wallet className="h-4 w-4" /> },
+                { label: 'Balance', value: formatUGX(currentInvestmentData.investment_balance), icon: <Briefcase className="h-4 w-4" /> },
+                { label: 'Cashed out', value: formatUGX(currentInvestmentData.total_cash_out), icon: <Banknote className="h-4 w-4" /> },
+                { label: 'Growth', value: `${currentInvestmentData.percentage_increase}%`, icon: <TrendingUp className="h-4 w-4" /> },
+              ].map((s) => (
+                <div key={s.label} className="rounded-xl border border-slate-200 p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                    {s.icon}
+                    {s.label}
+                  </div>
+                  <p className="mt-1 truncate font-display text-sm font-bold text-slate-900">{s.value}</p>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="card-footer border-0 py-5">
-          <span className="text-muted text-sm">Showing {Investment.length} items</span>
-        </div>
-      </div>
-
-      {/* Modal for Cash Out */}
-      {isModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <span className="right" onClick={closeModal}>X</span>
-            <h2>{isPartlyCashOut ? 'Partly Cash Out' : 'Cash Out All'} - {currentInvestment?.assets}</h2>
-            {error && <p style={{ color: 'red' }}>{error}</p>}
-            {successMessage && <p style={{ color: 'green' }}>{successMessage}</p>}
-
-            {step === 1 && (
-              <>
-                <label>
-                  {isPartlyCashOut
-                    ? 'Enter the partial amount you wish to cash out:'
-                    : 'Enter the full amount of the investment:'}
-                  <input
-                    type="number"
-                    value={investmentValue}
-                    onChange={(e) => setInvestmentValue(e.target.value)}
-                    placeholder={isPartlyCashOut ? 'Enter partial amount' : 'Enter full amount'}
-                  />
-                </label>
-                            <label>
-            
-              <input
-                type="number"
-                value={Rate}
-                onChange={(e) => setRate(e.target.value)}
-                placeholder="Enter interest rate (%)"
+            </div>
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <DataTable
+                columns={txColumns}
+                rows={transactions}
+                rowKey={(t) => t.id}
+                empty={<EmptyState title="No transactions" description="This investment has no transactions yet." />}
               />
-            </label>
-                <button className="left"onClick={handleNextStep}>Next</button>
-              </>
-            )}
-
-            {step === 2 && (
-              <>
-                <label>
-                  Password:
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
-                  />
-                </label>
-                <button onClick={handleCashOut} disabled={isProcessing}>
-                  {isProcessing ? 'Processing...' : 'Cash Out'}
-                </button>
-                <button className="right" onClick={handlePreviousStep}>Back</button>
-              </>
-            )}
+            </div>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={isInterestModalOpen}
+        onClose={closeInterestModal}
+        title="Add interest"
+        description={currentInvestment?.assets}
+        icon={<Plus className="h-5 w-5" />}
+        size="sm"
+        footer={
+          <>
+            <Button variant="outline" onClick={closeInterestModal}>
+              Cancel
+            </Button>
+            <Button onClick={addInterest} loading={isProcessing}>
+              {isProcessing ? 'Processing...' : 'Add interest'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Input
+            label="Interest amount"
+            type="number"
+            prefix="UGX"
+            value={interestAmount}
+            onChange={(e) => setInterestAmount(e.target.value)}
+            placeholder="0"
+            autoFocus
+          />
+          <Input
+            label="Password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Confirm with your password"
+          />
+          {error && <Alert tone="error">{error}</Alert>}
         </div>
-      )}
-
-      {/* Modal for More Details */}
-      {isDetailModalOpen && currentInvestmentData && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <span className="right" onClick={closeDetailModal}>X</span>
-            <h2>Details for {currentInvestment?.assets}</h2>
-<div style={{ textAlign: 'left', margin: '0 auto', marginTop: '20px' }}>
-  <p>
-    <span style={{ fontWeight: 'bold' }}>Original Investment:</span> 
-    <span style={{ color: 'green' }}>UGX {currentInvestmentData.original_investment}</span>
-  </p>
-
-  <p>
-    <span style={{ fontWeight: 'bold' }}>Investment Balance: </span> 
-    <span style={{ color: 'green' }}>UGX {currentInvestmentData.investment_balance}</span>
-  </p>
-
-  <p>
-    <span style={{ fontWeight: 'bold' }}>Total Cash Out: </span> 
-    <span style={{ color: 'green' }}>UGX {currentInvestmentData.total_cash_out}</span>
-  </p>
-
-  <p>
-    <span style={{ fontWeight: 'bold' }}>Percentage Increase: </span> 
-    <span style={{ color: 'green' }}>{currentInvestmentData.percentage_increase}%</span>
-  </p>
-</div>
-
-
-            <h3>Transaction History</h3>
-<table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '20px' }}>
-  <thead>
-    <tr>
-      <th style={{ borderBottom: '2px solid #ddd', padding: '10px', textAlign: 'left' }}>Type</th>
-      <th style={{ borderBottom: '2px solid #ddd', padding: '10px', textAlign: 'left' }}>Amount</th>
-      <th style={{ borderBottom: '2px solid #ddd', padding: '10px', textAlign: 'left' }}>Date</th>
-    </tr>
-  </thead>
-  <tbody>
-    {transactions.map((transaction) => (
-      <tr key={transaction.id} style={{ borderBottom: '1px solid #ddd' }}>
-        <td style={{ padding: '10px' }}>{transaction.type}</td>
-        <td style={{ padding: '10px' }}>UGX {transaction.amount.toLocaleString()}</td>
-        <td style={{ padding: '10px' }}>{new Date(transaction.date).toLocaleDateString()}</td>
-      </tr>
-    ))}
-  </tbody>
-</table>
-          </div>
-        </div>
-      )}
-
-      {/* Modal for Add Interest */}
-      {isInterestModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <span className="right" onClick={closeInterestModal}>X</span>
-            <h2>Add Interest - {currentInvestment?.assets}</h2>
-            {error && <p style={{ color: 'red' }}>{error}</p>}
-            <label>
-              Interest Amount (UGX):
-              <input
-                type="number"
-                value={interestAmount}
-                onChange={(e) => setInterestAmount(e.target.value)}
-                placeholder="Enter interest amount"
-              />
-            </label>
-                            <label>
-                
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
-                  />
-                </label>
-            <button onClick={addInterest} disabled={isProcessing}>
-              {isProcessing ? 'Processing...' : 'Add Interest'}
-            </button>
-          </div>
-        </div>
-      )}
+      </Modal>
     </>
   );
 }

@@ -1,7 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { ArrowLeftRight, ArrowUpFromLine, Search } from 'lucide-react';
+import { PageHeader } from '../layout/DashboardLayout';
+import { Alert, Badge, Button, Card, CardFooter, DataTable, EmptyState, type Column, type Tone } from '../ui';
+import PersonCell from './PersonCell';
+import { cn, toNumber, formatNumber, formatUGX } from '../../lib/format';
+import { SERVER_URL } from '../../lib/user';
+import { cycleLabel } from '../../lib/withdrawSchedule';
+import type { WithdrawalRow, WithdrawCycle } from '../../types';
 
-// Define the type for each transaction object based on API response
 interface Transaction {
   id: string;
   user_id: string;
@@ -26,344 +33,345 @@ interface Transaction {
   user_name: string;
 }
 
-const badgeMapping: Record<string, { label: string; bgColor: string; textColor: string }> = {
-  deposit: {
-    label: 'Deposit',
-    bgColor: '#e6f4ea',
-    textColor: '#2e7d32',
-  },
-  deposit_user: {
-    label: 'Deposit',
-    bgColor: '#e6f4ea',
-    textColor: '#2e7d32',
-  },
-  withdrawal: {
-    label: 'Withdrawal',
-    bgColor: '#ffebee',
-    textColor: '#c62828',
-  },
-  withdraw: {
-    label: 'Withdrawal',
-    bgColor: '#ffebee',
-    textColor: '#c62828',
-  },
-  loan: {
-    label: 'Loan',
-    bgColor: '#e3f2fd',
-    textColor: '#1565c0',
-  },
-  loan_user: {
-    label: 'Loan payment',
-    bgColor: '#bbdefb',
-    textColor: '#0d47a1',
-  },
-  'loan payment': {
-    label: 'Loan Payment',
-    bgColor: '#f3e5f5',
-    textColor: '#6a1b9a',
-  },
-   'investment': {
-    label: 'Investment',
-    bgColor: '#f3e5f5',
-    textColor: '#6a1b9a',
-  },
+const typeMapping: Record<string, { label: string; tone: Tone }> = {
+  deposit: { label: 'Deposit', tone: 'accent' },
+  deposit_user: { label: 'Deposit', tone: 'accent' },
+  withdrawal: { label: 'Withdrawal', tone: 'rose' },
+  withdraw: { label: 'Withdrawal', tone: 'rose' },
+  loan: { label: 'Loan', tone: 'sky' },
+  loan_user: { label: 'Loan payment', tone: 'brand' },
+  'loan payment': { label: 'Loan payment', tone: 'brand' },
+  investment: { label: 'Investment', tone: 'amber' },
 };
 
-// Status badge mapping
-const statusBadgeMapping: Record<string, { label: string; bgColor: string; textColor: string }> = {
-  success: {
-    label: 'Success',
-    bgColor: '#e6f4ea',
-    textColor: '#2e7d32',
-  },
-  failed: {
-    label: 'Failed',
-    bgColor: '#ffebee',
-    textColor: '#c62828',
-  },
-  pending: {
-    label: 'Pending',
-    bgColor: '#fff3e0',
-    textColor: '#f57c00',
-  },
+const statusMapping: Record<string, { label: string; tone: Tone }> = {
+  success: { label: 'Success', tone: 'accent' },
+  failed: { label: 'Failed', tone: 'rose' },
+  pending: { label: 'Pending', tone: 'amber' },
 };
 
-const TransactionList: React.FC = () => {
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [visibleTransactions, setVisibleTransactions] = useState<Transaction[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(10); // Start with first 10 records
-  const [loading, setLoading] = useState(false);
+const PAGE = 15;
+
+function SearchInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <div className="relative w-full sm:w-72">
+      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <input
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="form-input block h-10 w-full rounded-xl border-slate-300 pl-10 text-sm shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
+      />
+    </div>
+  );
+}
+
+const withdrawStatusTone = (status: string): Tone => {
+  const s = status.toLowerCase();
+  if (s === 'completed' || s === 'success' || s === 'approved') return 'accent';
+  if (s === 'failed' || s === 'rejected') return 'rose';
+  return 'amber';
+};
+
+function WithdrawalsList() {
+  const [rows, setRows] = useState<WithdrawalRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [cycle, setCycle] = useState<'all' | WithdrawCycle>('all');
+  const [visibleCount, setVisibleCount] = useState(PAGE);
 
   useEffect(() => {
-  const fetchTransactions = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await axios.get('https://zillioncapital.app/server/all_transactions.php');
-      console.log('API response:', response.data);
+    axios
+      .get(`${SERVER_URL}/withdrawals_list.php`)
+      .then(({ data }) => {
+        if (data.status === 'success') setRows(data.withdrawals ?? []);
+        else setError(data.message || 'Could not load withdrawals.');
+      })
+      .catch(() => setError('Network error. Please try again.'))
+      .finally(() => setLoading(false));
+  }, []);
 
-      if (response.data && response.data.status === 'success' && Array.isArray(response.data.transactions)) {
-        // Sort by ID in DESCENDING order (largest ID first)
-        const sortedTransactions = response.data.transactions.sort(
-          (a: Transaction, b: Transaction) => Number(b.id) - Number(a.id)
-        );
-       
-        setTransactions(sortedTransactions);
-        setVisibleTransactions(sortedTransactions.slice(0, 10));
-      } else {
-        setError('No transactions available or invalid response format');
-        setTransactions([]);
-        setVisibleTransactions([]);
-      }
-    } catch (err: any) {
-      console.error('Fetch error:', err);
-      setError(err.message || 'Failed to fetch transactions');
-      setTransactions([]);
-      setVisibleTransactions([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-  fetchTransactions();
-}, []);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter((w) => {
+      if (cycle !== 'all' && (w.withdraw_cycle ?? 'october') !== cycle) return false;
+      if (!q) return true;
+      return [`${w.first_name ?? ''} ${w.last_name ?? ''}`, w.phone_number, w.mm, w.status, w.created].some((v) =>
+        String(v ?? '').toLowerCase().includes(q),
+      );
+    });
+  }, [rows, query, cycle]);
 
-  // Handle "See More" button click
-  const handleSeeMore = () => {
-    const newIndex = currentIndex + 10;
-    setVisibleTransactions(transactions.slice(0, newIndex));
-    setCurrentIndex(newIndex);
-  };
+  const total = filtered.reduce((sum, w) => sum + toNumber(w.amount), 0);
+  const visible = filtered.slice(0, visibleCount);
 
-  console.log('Visible transactions before render:', visibleTransactions);
+  const columns: Column<WithdrawalRow>[] = [
+    {
+      key: 'member',
+      header: 'Member',
+      primary: true,
+      render: (w) => <PersonCell firstName={w.first_name} lastName={w.last_name} picture={w.profile_picture} subtitle={w.phone_number} />,
+    },
+    { key: 'cycle', header: 'Cycle', render: (w) => <Badge tone={w.withdraw_cycle === 'april' ? 'sky' : 'brand'}>{cycleLabel(w.withdraw_cycle)}</Badge> },
+    { key: 'date', header: 'Date', render: (w) => <span className="text-slate-500">{w.created}</span> },
+    { key: 'to', header: 'Sent to', render: (w) => <span className="text-slate-500">{w.mm || '—'}</span> },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (w) => (
+        <Badge tone={withdrawStatusTone(w.status || 'pending')} dot>
+          <span className="capitalize">{w.status || 'pending'}</span>
+        </Badge>
+      ),
+    },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'right',
+      render: (w) => <span className="font-semibold tabular-nums text-slate-900">{formatUGX(w.amount)}</span>,
+    },
+  ];
 
   return (
-    <div className="transaction-list-container" style={styles.container}>
-      <h2 style={styles.header}>Transaction History</h2>
-      {loading ? (
-        <p style={styles.message}>Loading...</p>
-      ) : error ? (
-        <p style={{ ...styles.message, color: '#d32f2f' }}>{error}</p>
-      ) : visibleTransactions.length === 0 ? (
-        <p style={styles.message}>
-          Make a deposit, withdraw, or get a loan to have transaction history.
-        </p>
-      ) : (
-        <div style={styles.tableWrapper}>
-          <table style={styles.table}>
-            <thead>
-              <tr style={styles.tableHeader}>
-                <th style={styles.th}>Type</th>
-                <th style={styles.th}>User Name</th>
-                <th style={styles.th}>Phone</th>
-                <th style={styles.th}>Date</th>
-                <th style={styles.th}>Amount</th>
-                <th style={styles.th}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleTransactions.map((transaction) => {
-                const transactionType = transaction.transaction_type.toLowerCase();
-                const { label, bgColor, textColor } = badgeMapping[transactionType] || {
-                  label: transaction.transaction_type,
-                  bgColor: '#f5f5f5',
-                  textColor: '#424242',
-                };
-                const status = transaction.status?.toLowerCase() || 'unknown';
-                const { label: statusLabel, bgColor: statusBgColor, textColor: statusTextColor } =
-                  statusBadgeMapping[status] || {
-                    label: status,
-                    bgColor: '#f5f5f5',
-                    textColor: '#424242',
-                  };
-                const amount = typeof transaction.amount === 'string' ? parseFloat(transaction.amount) : transaction.amount;
-                const currency = transaction.currency || 'UGX';
+    <div className="space-y-4">
+      {error && <Alert tone="error">{error}</Alert>}
 
-                return (
-                  <tr key={transaction.id} style={styles.tr}>
-                    <td style={styles.td}>
-                      <span style={{ ...styles.badge, backgroundColor: bgColor, color: textColor }}>
-                        {label}
-                      </span>
-                    </td>
-                    <td style={styles.td}>{transaction.user_name}</td>
-                    <td style={styles.td}>{transaction.user_phone}</td>
-                    <td style={styles.td}>{transaction.created}</td>
-                    <td style={styles.td}>
-                      {currency} {isNaN(amount) ? 'Invalid Amount' : amount.toLocaleString()}
-                    </td>
-                    <td style={styles.td}>
-                      <span style={{ ...styles.badge, backgroundColor: statusBgColor, color: statusTextColor }}>
-                        {statusLabel}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {visibleTransactions.length < transactions.length && (
-            <button
-              onClick={handleSeeMore}
-              style={styles.seeMoreButton}
-              onMouseOver={(e) => (e.currentTarget.style.background = String(styles.seeMoreButtonHover.background || ''))}
-              onMouseOut={(e) => (e.currentTarget.style.background = String(styles.seeMoreButton.background || ''))}
-            >
-              See More
-            </button>
-          )}
+      <Card className="grid divide-y divide-slate-100 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+        <div className="px-5 py-4">
+          <p className="text-sm text-slate-500">Withdrawals shown</p>
+          <p className="mt-1 font-display text-xl font-bold tracking-tight text-slate-900 tabular-nums">{filtered.length}</p>
         </div>
-      )}
+        <div className="px-5 py-4">
+          <p className="text-sm text-slate-500">Total withdrawn</p>
+          <p className="mt-1 font-display text-xl font-bold tracking-tight text-slate-900 tabular-nums">{formatUGX(total)}</p>
+        </div>
+      </Card>
+
+      <Card className="overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <SearchInput
+            value={query}
+            onChange={(v) => {
+              setQuery(v);
+              setVisibleCount(PAGE);
+            }}
+            placeholder="Filter by name, phone, status…"
+          />
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 text-sm">
+            {(['all', 'april', 'october'] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => {
+                  setCycle(c);
+                  setVisibleCount(PAGE);
+                }}
+                className={cn(
+                  'rounded-lg px-3 py-1.5 font-medium transition',
+                  cycle === c ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800',
+                )}
+              >
+                {c === 'all' ? 'All cycles' : cycleLabel(c)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <DataTable
+          columns={columns}
+          rows={visible}
+          rowKey={(w) => w.id}
+          loading={loading}
+          empty={
+            <EmptyState
+              icon={<ArrowUpFromLine className="h-6 w-6" />}
+              title={query || cycle !== 'all' ? 'No matching withdrawals' : 'No withdrawals yet'}
+              description="Member withdrawals appear here as they are made."
+            />
+          }
+        />
+        <CardFooter>
+          <span className="text-sm text-slate-500">
+            Showing {visible.length} of {filtered.length}
+          </span>
+          {visible.length < filtered.length && (
+            <Button variant="outline" size="sm" onClick={() => setVisibleCount((c) => c + PAGE)}>
+              Load more
+            </Button>
+          )}
+        </CardFooter>
+      </Card>
     </div>
+  );
+}
+
+type Tab = 'mobile-money' | 'withdrawals';
+
+const TransactionList: React.FC = () => {
+  const [tab, setTab] = useState<Tab>('mobile-money');
+
+  return (
+    <>
+      <PageHeader title="All transactions" description="Mobile money activity and every member withdrawal across the platform." />
+      <div className="mb-4 inline-flex rounded-xl bg-slate-100 p-1 text-sm">
+        {(
+          [
+            ['mobile-money', 'Mobile money'],
+            ['withdrawals', 'Withdrawals'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={cn(
+              'rounded-lg px-4 py-1.5 font-medium transition',
+              tab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800',
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'mobile-money' ? <MobileMoneyList /> : <WithdrawalsList />}
+    </>
   );
 };
 
-// Modern, responsive CSS styles
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    maxWidth: '1200px',
-    margin: '0 auto',
-    padding: '24px',
-    background: 'linear-gradientほう135deg, #f5f7fa 0%, #e4e7eb 100%)',
-    borderRadius: '12px',
-  },
-  header: {
-    fontSize: '28px',
-    fontWeight: '700',
-    marginBottom: '24px',
-    textAlign: 'center',
-    color: '#1a237e',
-    fontFamily: "'Inter', sans-serif",
-  },
-  message: {
-    padding: '12px',
-    textAlign: 'center',
-    fontSize: '16px',
-    fontFamily: "'Inter', sans-serif",
-    color: '#424242',
-  },
-  tableWrapper: {
-    overflowX: 'auto',
-    backgroundColor: '#fff',
-    borderRadius: '12px',
-    boxShadow: '0 6px 12px rgba(0, 0, 0, 0.1)',
-  },
-  table: {
-    width: '100%',
-    borderCollapse: 'separate',
-    borderSpacing: 0,
-    fontFamily: "'Inter', sans-serif",
-  },
-  tableHeader: {
-    background: 'linear-gradient(90deg, #3f51b5 0%, #7986cb 100%)',
-    color: '#fff',
-  },
-  th: {
-    padding: '16px',
-    textAlign: 'left',
-    fontSize: '14px',
-    fontWeight: '600',
-    borderBottom: '1px solid rgba(0, 0, 0, 0.1)',
-    textTransform: 'uppercase',
-    letterSpacing: '0.5px',
-  },
-  tr: {
-    transition: 'transform 0.2s, background-color 0.2s',
-  },
-  td: {
-    padding: '16px',
-    borderBottom: '1px solid #e0e0e0',
-    fontSize: '14px',
-    color: '#424242',
-  },
-  badge: {
-    display: 'inline-block',
-    padding: '6px 12px',
-    borderRadius: '16px',
-    fontSize: '12px',
-    fontWeight: '500',
-    textTransform: 'capitalize',
-  },
-  seeMoreButton: {
-    display: 'block',
-    margin: '24px auto',
-    padding: '12px 24px',
-    background: 'linear-gradient(90deg, #3f51b5 0%, #7986cb 100%)',
-    color: '#fff',
-    border: 'none',
-    borderRadius: '8px',
-    fontSize: '16px',
-    fontWeight: '600',
-    cursor: 'pointer',
-    transition: 'background 0.3s, transform 0.2s',
-    fontFamily: "'Inter', sans-serif",
-  },
-  seeMoreButtonHover: {
-    background: 'linear-gradient(90deg, #283593 0%, #5c6bc0 100%)',
-  },
-};
+function MobileMoneyList() {
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [visibleCount, setVisibleCount] = useState(PAGE);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
 
-// Responsive styles using media queries
-const responsiveStyles = `
-  @media (max-width: 768px) {
-    .transaction-list-container {
-      max-width: 100% !important;
-      width: 100% !important;
-      padding: 4px !important;
-      margin: 0 !important;
-      border-radius: 0 !important;
-    }
-    table {
-      display: block;
-      overflow-x: auto;
-      white-space: nowrap;
-      min-width: 900px;
-    }
-    th, td {
-      padding: 12px;
-      font-size: 13px;
-      min-width: 100px;
-    }
-    th:first-child, td:first-child {
-      min-width: 120px;
-    }
-    th:nth-child(2), td:nth-child(2) {
-      min-width: 140px;
-    }
-    th:nth-child(3), td:nth-child(3) {
-      min-width: 120px;
-    }
-    th:nth-child(4), td:nth-child(4) {
-      min-width: 140px;
-    }
-    th:nth-child(5), td:nth-child(5) {
-      min-width: 100px;
-    }
-    th:nth-child(6), td:nth-child(6) {
-      min-width: 100px;
-    }
-  }
-  @media (max-width: 480px) {
-    th, td {
-      padding: 8px;
-      font-size: 12px;
-      min-width: 80px;
-    }
-    .see-more-button {
-      width: 100%;
-      padding: 10px;
-      font-size: 14px;
-    }
-  }
-  tr:hover {
-    background-color: #f5f5f5;
-    transform: scale(1.01);
-  }
-`;
+  useEffect(() => {
+    const fetchTransactions = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const response = await axios.get('https://zillioncapital.app/server/all_transactions.php');
+        if (response.data && response.data.status === 'success' && Array.isArray(response.data.transactions)) {
+          const sortedTransactions = response.data.transactions.sort(
+            (a: Transaction, b: Transaction) => Number(b.id) - Number(a.id),
+          );
+          setTransactions(sortedTransactions);
+        } else {
+          setError('No transactions available or invalid response format');
+          setTransactions([]);
+        }
+      } catch (err) {
+        console.error('Fetch error:', err);
+        setError(err instanceof Error ? err.message : 'Failed to fetch transactions');
+        setTransactions([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchTransactions();
+  }, []);
 
-// Inject responsive styles
-const styleSheet = document.createElement('style');
-styleSheet.textContent = responsiveStyles;
-document.head.appendChild(styleSheet);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return transactions;
+    return transactions.filter((t) =>
+      [t.user_name, t.user_phone, t.transaction_type, t.status].some((v) => v?.toLowerCase().includes(q)),
+    );
+  }, [transactions, query]);
+
+  const visible = filtered.slice(0, visibleCount);
+
+  const columns: Column<Transaction>[] = [
+    {
+      key: 'user',
+      header: 'Member',
+      primary: true,
+      render: (t) => (
+        <div className="min-w-0">
+          <p className="truncate font-medium text-slate-900">{t.user_name}</p>
+          <p className="truncate text-xs text-slate-500">{t.user_phone}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'type',
+      header: 'Type',
+      render: (t) => {
+        const m = typeMapping[t.transaction_type.toLowerCase()];
+        return <Badge tone={m?.tone ?? 'slate'}>{m?.label ?? t.transaction_type}</Badge>;
+      },
+    },
+    { key: 'date', header: 'Date', render: (t) => <span className="text-slate-500">{t.created}</span> },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'right',
+      render: (t) => {
+        const amount = toNumber(t.amount);
+        return (
+          <span className="font-semibold tabular-nums text-slate-900">
+            {t.currency || 'UGX'} {Number.isNaN(amount) ? 'Invalid amount' : formatNumber(amount)}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (t) => {
+        const status = t.status?.toLowerCase() || 'unknown';
+        const m = statusMapping[status];
+        return (
+          <Badge tone={m?.tone ?? 'slate'} dot>
+            {m?.label ?? status}
+          </Badge>
+        );
+      },
+    },
+  ];
+
+  return (
+    <>
+      {error && <Alert tone="error" className="mb-4">{error}</Alert>}
+
+      <Card className="overflow-hidden">
+        <div className="border-b border-slate-100 px-5 py-4">
+          <SearchInput
+            value={query}
+            onChange={(v) => {
+              setQuery(v);
+              setVisibleCount(PAGE);
+            }}
+            placeholder="Filter by name, phone, type…"
+          />
+        </div>
+        <DataTable
+          columns={columns}
+          rows={visible}
+          rowKey={(t) => t.id}
+          loading={loading}
+          empty={
+            <EmptyState
+              icon={<ArrowLeftRight className="h-6 w-6" />}
+              title={query ? 'No matching transactions' : 'No transactions yet'}
+              description={query ? 'Try a different search term.' : 'Transactions will appear here as members save and borrow.'}
+            />
+          }
+        />
+        <CardFooter>
+          <span className="text-sm text-slate-500">
+            Showing {visible.length} of {filtered.length}
+          </span>
+          {visible.length < filtered.length && (
+            <Button variant="outline" size="sm" onClick={() => setVisibleCount((c) => c + PAGE)}>
+              Load more
+            </Button>
+          )}
+        </CardFooter>
+      </Card>
+    </>
+  );
+}
 
 export default TransactionList;

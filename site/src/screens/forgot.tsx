@@ -1,5 +1,9 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
+import { ArrowLeft, Mail } from 'lucide-react';
+import AuthLayout from '../components/layout/AuthLayout';
+import { Alert, Button, Input } from '../components/ui';
 
 function ForgotPassword() {
   const [email, setEmail] = useState('');
@@ -15,13 +19,13 @@ function ForgotPassword() {
     e.preventDefault();
     setError('');
     setSuccessMessage('');
-    
+
     if (!email) {
       setError('Email is required.');
       return;
     }
 
-    setIsLoading(true); // Set loading status to true when submitting the form
+    setIsLoading(true);
 
     try {
       const response = await axios.post('https://zillioncapital.app/server/forgot.php', { email });
@@ -38,36 +42,46 @@ function ForgotPassword() {
         setError('An unexpected error occurred. Please try again.');
       }
     } finally {
-      setIsLoading(false); // Set loading status back to false once the request is complete
+      setIsLoading(false);
     }
   };
 
   return (
-    <div className="boi">
-      <div className="container-reg">
-        <div className="form-container-reg">
-          <form onSubmit={handleSubmit}>
-            <div style={{ marginBottom: "20px" }}>
-              <img width="70" src="/logo.png" alt="Logo" />
-            </div>
-            <h1>Forgot Password</h1>
-            <span>Enter your email to reset your password</span>
-            <input
-              type="email"
-              name="email"
-              placeholder="Email"
-              value={email}
-              onChange={handleInputChange}
-            />
-            <button type="submit">
-              {isLoading ? 'Processing...' : 'Send Reset Link'}
-            </button>
-            {error && <p>{error}</p>}
-            {successMessage && <p>{successMessage}</p>}
-          </form>
-        </div>
-      </div>
-    </div>
+    <AuthLayout
+      title="Forgot your password?"
+      description="Enter the email linked to your account and we'll send you a reset link."
+      footer={
+        <Link to="/" className="inline-flex items-center gap-1.5 font-semibold text-brand-600 hover:text-brand-700">
+          <ArrowLeft className="h-4 w-4" /> Back to sign in
+        </Link>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        {error && <Alert tone="error">{error}</Alert>}
+        {successMessage && (
+          <Alert tone="success" title="Check your inbox">
+            {successMessage}
+          </Alert>
+        )}
+
+        <Input
+          label="Email address"
+          type="email"
+          name="email"
+          placeholder="you@example.com"
+          autoComplete="email"
+          value={email}
+          onChange={handleInputChange}
+          prefix={<Mail className="h-4 w-4" />}
+          className="!pl-10"
+          autoFocus
+        />
+
+        <Button type="submit" size="lg" fullWidth loading={isLoading}>
+          {isLoading ? 'Sending link...' : 'Send reset link'}
+        </Button>
+      </form>
+    </AuthLayout>
   );
 }
 

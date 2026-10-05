@@ -23,7 +23,7 @@ if (!empty($data['email'])) {
     $stmt->bindParam(':email', $email);
     $stmt->execute();
 
-    if ($stmt->rowCount() == 1) {
+    if ($stmt->rowCount() > 0) {
         // Generate a unique token
         $token = bin2hex(random_bytes(50));
 
@@ -89,7 +89,7 @@ if (!empty($data['email'])) {
 
     } else {
         // Return JSON response if the email does not exist
-        echo json_encode(array("success" => false, "message" => "Email does not exist."));
+        echo json_encode(array("success" => false, "message" => " '.$email.' does not exist."));
     }
 
 } else {

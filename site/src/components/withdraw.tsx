@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import axios from 'axios';
+import { ArrowUpFromLine, Smartphone } from 'lucide-react';
+import { Alert, Button, Input, Modal, OptionCard, Stepper } from './ui';
+import { getStoredUser } from '../lib/user';
 
 const WithdrawSection: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -7,11 +10,13 @@ const WithdrawSection: React.FC = () => {
   const [currentStep, setCurrentStep] = useState(1);
   const [withdrawMethod, setWithdrawMethod] = useState<string>('');
   const [withdrawAmount, setWithdrawAmount] = useState<string>('');
-  const [phoneNumber, setPhoneNumber] = useState<string>('');
+  const phoneNumber = getStoredUser().phone_number ?? '';
   const [accountNumber, setAccountNumber] = useState<string>('');
   const [accountPassword, setAccountPassword] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [successMessage, setSuccessMessage] = useState<string>('');
+
+  const registeredNumber = phoneNumber || 'Not found';
 
   const openModal = () => setIsModalOpen(true);
   const closeModal = () => {
@@ -19,17 +24,17 @@ const WithdrawSection: React.FC = () => {
     setCurrentStep(1);
     setWithdrawMethod('');
     setWithdrawAmount('');
-    setPhoneNumber('');
     setAccountNumber('');
     setAccountPassword('');
     setErrorMessage('');
     setSuccessMessage('');
   };
 
-  const handleMethodChange = (method: string) => setWithdrawMethod(method);
-
   const nextStep = () => setCurrentStep((prevStep) => prevStep + 1);
-  const prevStep = () => setCurrentStep((prevStep) => prevStep - 1);
+  const prevStep = () => {
+    setErrorMessage('');
+    setCurrentStep((prevStep) => prevStep - 1);
+  };
 
   const validateFields = () => {
     if (!withdrawAmount || !accountPassword) {
@@ -54,12 +59,10 @@ const WithdrawSection: React.FC = () => {
     setErrorMessage('');
     setSuccessMessage('');
     try {
-      const storedUserData = localStorage.getItem('userData');
-      if (!storedUserData) {
+      const userId = getStoredUser().user_id;
+      if (!userId) {
         throw new Error('User data not found in local storage.');
       }
-      const parsedUserData = JSON.parse(storedUserData);
-      const userId = parsedUserData.user?.user_id;
       const formData = new FormData();
       formData.append('user_id', userId);
       formData.append('withdrawMethod', withdrawMethod);
@@ -80,7 +83,6 @@ const WithdrawSection: React.FC = () => {
         setErrorMessage(response.data.message || 'An error occurred while submitting the withdraw request.');
       }
     } catch (error) {
-      // Type guard to check if the error is an instance of Error
       if (error instanceof Error) {
         setErrorMessage(error.message || 'An error occurred.');
       } else {
@@ -91,92 +93,91 @@ const WithdrawSection: React.FC = () => {
     }
   };
 
-  const renderStep = () => {
-    switch (currentStep) {
-      case 1:
-        return (
-          <div className="review">
-            <h2>Step 1: Choose Withdraw Option</h2>
-            <select value={withdrawMethod} onChange={(e) => handleMethodChange(e.target.value)}>
-              <option value="">Select a method</option>
-              <option value="mobile-money">Mobile Money</option>
-              {/**<option value="bank-account">Bank Account</option>**/}
-            </select>
-            <div className="button-container">
-              <button className="next-button" onClick={nextStep} disabled={!withdrawMethod}>
-                Next
-              </button>
-            </div>
+  return (
+    <>
+      <Button variant="glass" onClick={openModal} leftIcon={<ArrowUpFromLine className="h-4 w-4" />}>
+        Withdraw
+      </Button>
+
+      <Modal
+        open={isModalOpen}
+        onClose={closeModal}
+        title="Withdraw funds"
+        description="Move money from your savings to your wallet"
+        icon={<ArrowUpFromLine className="h-5 w-5" />}
+        footer={
+          <>
+            {currentStep > 1 ? (
+              <Button variant="outline" onClick={prevStep} disabled={isSending}>
+                Back
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={closeModal}>
+                Cancel
+              </Button>
+            )}
+            {currentStep === 1 ? (
+              <Button onClick={nextStep} disabled={!withdrawMethod}>
+                Continue
+              </Button>
+            ) : (
+              <Button onClick={handleSubmit} loading={isSending}>
+                {isSending ? 'Processing...' : 'Submit withdrawal'}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <Stepper steps={['Method', 'Details']} current={currentStep} />
+
+        {currentStep === 1 && (
+          <div className="space-y-3" role="radiogroup">
+            <OptionCard
+              selected={withdrawMethod === 'mobile-money'}
+              onSelect={() => setWithdrawMethod('mobile-money')}
+              icon={<Smartphone className="h-5 w-5" />}
+              title="Mobile Money"
+              description="Sent to your registered phone number"
+            />
           </div>
-        );
-      case 2:
-        return (
-          <div className="review">
+        )}
+
+        {currentStep === 2 && (
+          <div className="space-y-4">
             {withdrawMethod === 'bank-account' && (
-              <>
-                <h2>Step 2: Bank Account Details</h2>
-                <label>Bank Account Number</label>
-                <input
-                  type="text"
-                  value={accountNumber}
-                  onChange={(e) => setAccountNumber(e.target.value)}
-                  placeholder="Enter bank account number"
-                />
-              </>
+              <Input
+                label="Bank account number"
+                value={accountNumber}
+                onChange={(e) => setAccountNumber(e.target.value)}
+                placeholder="Enter bank account number"
+              />
             )}
             {withdrawMethod === 'mobile-money' && (
-  <>
-    <h2>Step 2: Mobile Money Withdraw</h2>
-    {/* Show the user's registered number for mobile money withdraws */}
-    <div style={{ marginBottom: 8 }}>
-      <strong>All withdrawals will be sent to your registered number: </strong>
-      <span style={{ color: '#007bff' }}>{JSON.parse(localStorage.getItem('userData')||'{}').user?.phone_number || 'Not found'}</span>
-    </div>
-  </>
-)}
-            <label>Withdraw Amount</label>
-            <input
-              type="text"
+              <Alert tone="info">
+                All withdrawals will be sent to your registered number: <strong>{registeredNumber}</strong>
+              </Alert>
+            )}
+            <Input
+              label="Amount"
+              prefix="UGX"
+              inputMode="numeric"
               value={withdrawAmount}
               onChange={(e) => setWithdrawAmount(e.target.value)}
-              placeholder="Enter amount"
+              placeholder="0"
             />
-            <label>Account Password</label>
-            <input
+            <Input
+              label="Account password"
               type="password"
               value={accountPassword}
               onChange={(e) => setAccountPassword(e.target.value)}
-              placeholder="Enter account password"
+              placeholder="Confirm with your password"
+              autoComplete="current-password"
             />
-            {errorMessage && <p style={{ color: 'red' }}>{errorMessage}</p>}
-            {successMessage && <p style={{ color: 'green' }}>{successMessage}</p>}
-            <div className="button-container">
-              <button className="prev-button" onClick={prevStep}>Previous</button>
-              <button className="next-button" onClick={handleSubmit} disabled={isSending}>
-                {isSending ? 'Processing...' : 'Submit Withdraw'}
-              </button>
-            </div>
+            {errorMessage && <Alert tone="error">{errorMessage}</Alert>}
+            {successMessage && <Alert tone="success">{successMessage}</Alert>}
           </div>
-        );
-      default:
-        return null;
-    }
-  };
-
-  return (
-    <>
-      <div className="center" onClick={openModal}>
-        <button className="fancy-button">Withdraw</button>
-      </div>
-
-      {isModalOpen && (
-        <div className="modal-backdrop">
-          <div className="modal-content">
-            <span className="close-modal" onClick={closeModal}>X</span>
-            {renderStep()}
-          </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </>
   );
 };

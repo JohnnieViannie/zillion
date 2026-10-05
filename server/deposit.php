@@ -81,16 +81,32 @@ try {
 
     // Insert the deposit into the deposit table with internal_reference if provided
     if ($internalReference) {
-        $stmt = $pdo->prepare("INSERT INTO deposit (user_id, deposit_amount,`date`, internal_reference) VALUES (:user_id, :amount, :created, :internal_reference)");
+
+
+        $stmtGroup = $pdo->prepare("SELECT COUNT(*) as count FROM members WHERE group_id = :user_id");
+        $stmtGroup->bindParam(':user_id', $userId, PDO::PARAM_INT);
+        $stmtGroup->execute();
+        $groupResult = $stmtGroup->fetch(PDO::FETCH_ASSOC);
+        $isGroupLeader = $groupResult['count'] > 0;
+
+        // Prepare deposit insertion with allocated status
+        $allocated = $isGroupLeader ? 0 : ''; // Set allocated to 0 if user is a group leader, else 1
+        $date = date('Y-m-d H:i:s');
+        $stmt = $pdo->prepare("INSERT INTO deposit (user_id, deposit_amount,`date`, 
+        internal_reference,allocated) VALUES (:user_id, :amount, :created, :internal_reference, :allocated)");
         $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
         $stmt->bindParam(':amount', $amount, PDO::PARAM_STR);
         $stmt->bindParam(':created', $date, PDO::PARAM_STR);
         $stmt->bindParam(':internal_reference', $internalReference, PDO::PARAM_STR);
+        $stmt->bindParam(':allocated', $allocated, PDO::PARAM_INT);
+        
     } else {
-        $stmt = $pdo->prepare("INSERT INTO deposit (user_id, deposit_amount, deposit_date) VALUES (:user_id, :amount, :created)");
+        $stmt = $pdo->prepare("INSERT INTO deposit (user_id, deposit_amount, deposit_date,allocated) VALUES (:user_id, :amount, :created, :allocated)");
         $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
         $stmt->bindParam(':amount', $amount, PDO::PARAM_STR);
         $stmt->bindParam(':created', $date, PDO::PARAM_STR);
+        $stmt->bindParam(':allocated', $allocated, PDO::PARAM_INT);
+        
     }
 
     if ($stmt->execute()) {

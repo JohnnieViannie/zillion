@@ -1,31 +1,78 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import axios from 'axios';
+import { ArrowDownToLine, Building2, CheckCircle2, Clock, FileUp, Lock, Smartphone, Wallet } from 'lucide-react';
 import WithdrawSection from './withdraw';
 import PaymentHelper from '../paymentHelper';
+import useCountdown, { formatCountdown } from '../hooks/useCountdown';
+import { Alert, Button, FileInput, Input, Modal, OptionCard, Stepper } from './ui';
+import { formatUGX } from '../lib/format';
+import { getStoredUser } from '../lib/user';
+import type { WithdrawWindow } from '../types';
 
-// Define the type for the props
 interface DepositSectionProps {
   totalBalance: number;
-  authwithdraw: any; // Changed to number as per your interface
-  totalIntrest: number; // Added this to fix the missing prop error
+  withdrawWindow?: WithdrawWindow;
 }
 
-const DepositSection: React.FC<DepositSectionProps> = ({ totalBalance, authwithdraw, totalIntrest }) => {
+type Method = '' | 'mobile-money' | 'bank-account' | 'upload-receipt';
+
+const cycleLabel = (cycle?: string) => (cycle === 'april' ? 'April cycle' : 'October cycle');
+
+function WithdrawStatus({ window: w }: { window?: WithdrawWindow }) {
+  const opens = useCountdown(w?.opens_at, w?.server_now);
+  const closes = useCountdown(w?.closes_at, w?.server_now);
+
+  const isOpen = !!opens?.done && !closes?.done;
+
+  if (isOpen) {
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <WithdrawSection />
+        <span className="inline-flex items-center gap-1.5 text-sm text-brand-100">
+          <Clock className="h-4 w-4" />
+          {closes ? (
+            <>
+              Closes in <span className="font-semibold tabular-nums text-white">{formatCountdown(closes)}</span>
+            </>
+          ) : (
+            'Withdrawals open'
+          )}
+        </span>
+      </div>
+    );
+  }
+
+  let message: React.ReactNode = 'Withdrawal date not announced';
+  if (opens && !opens.done) {
+    message = (
+      <>
+        Withdrawals open in <span className="font-semibold tabular-nums text-white">{formatCountdown(opens)}</span>
+      </>
+    );
+  } else if (closes?.done) {
+    message = 'Withdrawal window closed. Next date not announced';
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-brand-100">
+      <Lock className="h-4 w-4" />
+      {message}
+      <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs font-medium text-white">{cycleLabel(w?.cycle)}</span>
+    </span>
+  );
+}
+
+const DepositSection: React.FC<DepositSectionProps> = ({ totalBalance, withdrawWindow }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [auth, setAuth] = useState(false); // Keep as boolean
   const [isSending, setSending] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
-  const [depositMethod, setDepositMethod] = useState<string>('');
+  const [depositMethod, setDepositMethod] = useState<Method>('');
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [mobileMoneyAmount, setMobileMoneyAmount] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Fetch user data from local storage using useEffect
-  useEffect(() => {
-    // No need to use parseInt, since authwithdraw is already a number
-    if (parseInt(authwithdraw) === 1) {
-      setAuth(true);
-    }
-  }, [authwithdraw]); // This will update `auth` when `authwithdraw` changes
+  const phoneNumber = getStoredUser().phone_number || 'Not found';
 
   const openModal = () => setIsModalOpen(true);
   const closeModal = () => {
@@ -33,28 +80,28 @@ const DepositSection: React.FC<DepositSectionProps> = ({ totalBalance, authwithd
     setCurrentStep(1);
     setDepositMethod('');
     setReceiptFile(null);
+    setMobileMoneyAmount('');
+    setError(null);
+    setSuccessMessage(null);
   };
 
-  const handleMethodChange = (method: string) => setDepositMethod(method);
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setReceiptFile(e.target.files[0]);
-    }
+  const nextStep = () => {
+    setError(null);
+    setCurrentStep((prevStep) => prevStep + 1);
   };
-
-  const nextStep = () => setCurrentStep((prevStep) => prevStep + 1);
-  const prevStep = () => setCurrentStep((prevStep) => prevStep - 1);
+  const prevStep = () => {
+    setError(null);
+    setCurrentStep((prevStep) => prevStep - 1);
+  };
 
   const handleSubmit = async () => {
     setSending(true);
+    setError(null);
     try {
-      const storedUserData = localStorage.getItem('userData');
-      if (!storedUserData) {
-        throw new Error("User data not found in local storage.");
+      const userId = getStoredUser().user_id;
+      if (!userId) {
+        throw new Error('User data not found in local storage.');
       }
-      const parsedUserData = JSON.parse(storedUserData);
-      const userId = parsedUserData.user?.user_id;
 
       const formData = new FormData();
       formData.append('user_id', userId);
@@ -63,161 +110,211 @@ const DepositSection: React.FC<DepositSectionProps> = ({ totalBalance, authwithd
         formData.append('receipt', receiptFile);
       }
 
-      const response = await axios.post('https://zillioncapital.app/server/collection.php', formData);
+      const response = await axios.post('https://zillioncapital.app/server/receipt.php', formData);
       if (response.data.status === 'success') {
-        alert('Deposit submitted successfully');
-        setSending(false);
+        setSuccessMessage('Your deposit receipt has been submitted. We will confirm it shortly.');
       } else {
-        alert('Failed to send receipt. Check image type and try again');
-        setSending(false);
+        setError(response.data.message || 'Failed to send receipt. Check the file type and try again.');
       }
-      closeModal();
-    } catch (error) {
+    } catch (err) {
+      console.error(err);
+      setError('An error occurred. Please try again.');
+    } finally {
       setSending(false);
-      console.error(error);
     }
   };
 
-  const renderStep = () => {
-    switch (currentStep) {
-      case 1:
-        return (
-          <div className="review">
-            <h2>Step 1: Choose Deposit Option</h2>
-            <select value={depositMethod} onChange={(e) => handleMethodChange(e.target.value)}>
-              <option value="">Select a method</option>
-              <option value="mobile-money">Mobile Money</option>
-              <option value="bank-account">Bank Account</option>
-              <option value="upload-receipt">Upload Deposit Receipt</option>
-            </select>
-            <div className="button-container">
-              <button className="next-button" onClick={nextStep} disabled={!depositMethod}>
-                Next
-              </button>
-            </div>
-          </div>
-        );
-      case 2:
-        if (depositMethod === 'bank-account') {
-          return (
-            <div className="review">
-              <h2>Step 2: Bank Account Details</h2>
-              <p>Please deposit to the following bank account:</p>
-              <ul>
-                <li><strong>Bank:</strong> [Bank Name]</li>
-                <li><strong>Account Number:</strong> [Account Number]</li>
-                <li><strong>Account Name:</strong> [Account Name]</li>
-              </ul>
-              <p>After making the deposit, please upload the receipt in the next step.</p>
-              <div className="button-container">
-                <button className="prev-button" onClick={prevStep}>Previous</button>
-                <button className="next-button" onClick={nextStep}>Next</button>
-              </div>
-            </div>
-          );
-        } else if (depositMethod === 'mobile-money') {
-          return (
-            <div className="review">
-              <h2>Step 2 Mobile Money</h2>
-              
-              
-              {/* Show the user's registered number for mobile money deposits */}
-              <div style={{ marginBottom: 8 }}>
-                <strong>All deposits will be made using your registered number: </strong>
-                <span style={{ color: '#007bff' }}>{JSON.parse(localStorage.getItem('userData')||'{}').user?.phone_number || 'Not found'}</span>
-              </div>
-              <label>Enter Amount:
-                <input
-                  type="number"
-                  value={mobileMoneyAmount}
-                  onChange={e => setMobileMoneyAmount(e.target.value)}
-                  placeholder="Enter amount to deposit"
-                  style={{ marginLeft: 8 }}
-                />
-              </label>
-              <div className="button-container">
-                <button className="prev-button" onClick={prevStep}>Previous</button>
-                <button className="nxt-button" onClick={async () => {
-                  setSending(true);
-                  try {
-                    const storedUserData = localStorage.getItem('userData');
-                    if (!storedUserData) throw new Error('User data not found in local storage.');
-                    const parsedUserData = JSON.parse(storedUserData);
-                    const userId = parsedUserData.user?.user_id;
-                    const amount = parseFloat(mobileMoneyAmount);
-                    const result = await PaymentHelper.mobileMoneyDeposit({ user_id: userId, amount: amount as number, category: 'deposit_user' });
-                   
-                    if (
-                      result.status === 'success' ||
-                      (result.status === 'error' && result.message && result.message.includes('Current status: success'))
-                    ) {
-                      
-                      closeModal();
-                    } else {
-                      alert(result.message || 'Transaction failed.');
-                    }
-                    setSending(false);
-                  } catch (error) {
-                    setSending(false);
-                    alert('An error occurred. Please try again.');
-                  }
-                }} disabled={isSending}>{isSending ? 'Sending...' : 'Send'}</button>
-              </div>
-            </div>
-          );
-        } else if (depositMethod === 'upload-receipt') {
-          return (
-            <div className="review">
-              <h2>Step 2: Upload Deposit Receipt</h2>
-              <p>Upload pdf or screenshot </p>
-              <input type="file" accept="image/*,application/pdf" onChange={handleFileUpload} />
-              <div className="button-container">
-                <button className="prev-button" onClick={prevStep}>Previous</button>
-                <button className="nxt-button" onClick={handleSubmit}>{isSending ? 'Sending...' : 'Send'}</button>
-              </div>
-            </div>
-          );
-        } else {
-          return null;
-        }
-      default:
-        return null;
+  const handleMobileMoney = async () => {
+    setSending(true);
+    setError(null);
+    try {
+      const userId = getStoredUser().user_id;
+      if (!userId) throw new Error('User data not found in local storage.');
+      const amount = parseFloat(mobileMoneyAmount);
+      const result = await PaymentHelper.mobileMoneyDeposit({ user_id: userId, amount: amount as number, category: 'deposit_user' });
+
+      if (
+        result.status === 'success' ||
+        (result.status === 'error' && result.message && result.message.includes('Current status: success'))
+      ) {
+        setSuccessMessage(`Your deposit of ${formatUGX(amount)} was received successfully.`);
+      } else {
+        setError(result.message || 'Transaction failed.');
+      }
+    } catch {
+      setError('An error occurred. Please try again.');
+    } finally {
+      setSending(false);
     }
+  };
+
+  const steps =
+    depositMethod === 'bank-account' ? ['Method', 'Bank details', 'Upload receipt'] : ['Method', 'Details'];
+
+  const isReceiptStep =
+    (depositMethod === 'upload-receipt' && currentStep === 2) || (depositMethod === 'bank-account' && currentStep === 3);
+
+  const renderStep = () => {
+    if (currentStep === 1) {
+      return (
+        <div className="space-y-3" role="radiogroup">
+          <OptionCard
+            selected={depositMethod === 'mobile-money'}
+            onSelect={() => setDepositMethod('mobile-money')}
+            icon={<Smartphone className="h-5 w-5" />}
+            title="Mobile Money"
+            description="Instant deposit from your registered number"
+          />
+          <OptionCard
+            selected={depositMethod === 'bank-account'}
+            onSelect={() => setDepositMethod('bank-account')}
+            icon={<Building2 className="h-5 w-5" />}
+            title="Bank transfer"
+            description="Deposit to our account, then upload the receipt"
+          />
+          <OptionCard
+            selected={depositMethod === 'upload-receipt'}
+            onSelect={() => setDepositMethod('upload-receipt')}
+            icon={<FileUp className="h-5 w-5" />}
+            title="Upload deposit receipt"
+            description="Already paid? Send us the proof of payment"
+          />
+        </div>
+      );
+    }
+
+    if (depositMethod === 'bank-account' && currentStep === 2) {
+      return (
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">Please deposit to the following bank account:</p>
+          <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {[
+              ['Bank', '[Bank Name]'],
+              ['Account number', '[Account Number]'],
+              ['Account name', '[Account Name]'],
+            ].map(([k, v]) => (
+              <div key={k} className="flex items-center justify-between px-4 py-3 text-sm">
+                <dt className="text-slate-500">{k}</dt>
+                <dd className="font-semibold text-slate-900">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <Alert tone="info">After making the deposit, upload the receipt in the next step.</Alert>
+        </div>
+      );
+    }
+
+    if (depositMethod === 'mobile-money') {
+      return (
+        <div className="space-y-4">
+          <Alert tone="info">
+            All deposits will be made using your registered number: <strong>{phoneNumber}</strong>
+          </Alert>
+          <Input
+            label="Amount"
+            type="number"
+            prefix="UGX"
+            inputMode="numeric"
+            value={mobileMoneyAmount}
+            onChange={(e) => setMobileMoneyAmount(e.target.value)}
+            placeholder="0"
+            autoFocus
+          />
+        </div>
+      );
+    }
+
+    if (isReceiptStep) {
+      return (
+        <FileInput
+          label="Deposit receipt"
+          hint="Upload a PDF or screenshot of your payment."
+          accept="image/jpeg,image/png,application/pdf"
+          file={receiptFile}
+          onChange={setReceiptFile}
+        />
+      );
+    }
+
+    return null;
+  };
+
+  const renderFooter = () => {
+    if (successMessage) {
+      return <Button onClick={closeModal}>Done</Button>;
+    }
+    const isLast =
+      (depositMethod === 'mobile-money' && currentStep === 2) || isReceiptStep;
+    return (
+      <>
+        {currentStep > 1 ? (
+          <Button variant="outline" onClick={prevStep} disabled={isSending}>
+            Back
+          </Button>
+        ) : (
+          <Button variant="outline" onClick={closeModal}>
+            Cancel
+          </Button>
+        )}
+        {!isLast ? (
+          <Button onClick={nextStep} disabled={!depositMethod}>
+            Continue
+          </Button>
+        ) : depositMethod === 'mobile-money' ? (
+          <Button onClick={handleMobileMoney} loading={isSending} disabled={!mobileMoneyAmount}>
+            {isSending ? 'Sending...' : 'Deposit now'}
+          </Button>
+        ) : (
+          <Button onClick={handleSubmit} loading={isSending} disabled={!receiptFile}>
+            {isSending ? 'Sending...' : 'Submit receipt'}
+          </Button>
+        )}
+      </>
+    );
   };
 
   return (
     <>
-      <div className="project-box-wrapper">
-        <div className="project-box" style={{ backgroundColor: '#fee4cb' }}>
-          <div className="project-box-content-header">
-            <br />
-            <p className="box-content-header">Ugx {parseFloat(totalBalance.toString()).toLocaleString()}</p>
-            <br />
-            <p className="box-content-subheader">Total Savings</p>
-            <br />
-            <hr style={{ border: '0', height: '0.5px', width: '100%', backgroundColor: 'white', marginBottom: '5px' }} />
-            <br />
-            <p className="box-content-header">Ugx {parseFloat(totalIntrest.toString()).toLocaleString()}</p>
-            <br />
-            <p className="box-content-subheader">Total Interest</p>
-          </div>
-          <div className="project-box-footer">
-            <div className="center" onClick={openModal}>
-              <button className="fancy-button">Deposit</button>
-            </div>
-            {auth ? <WithdrawSection /> : null}
-          </div>
+      <div className="flex h-full flex-col justify-between gap-8 rounded-2xl bg-brand-700 p-6 text-white shadow-card sm:p-8">
+        <div className="flex items-center gap-2 text-sm font-medium text-brand-100">
+          <Wallet className="h-4 w-4" />
+          Total savings
+        </div>
+
+        <p className="font-display text-4xl font-bold tracking-tight tabular-nums sm:text-5xl">{formatUGX(totalBalance)}</p>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="white" onClick={openModal} leftIcon={<ArrowDownToLine className="h-4 w-4" />}>
+            Deposit
+          </Button>
+          <WithdrawStatus window={withdrawWindow} />
         </div>
       </div>
 
-      {isModalOpen && (
-        <div className="modal-backdrop">
-          <div className="modal-content">
-            <span className="close-modal" onClick={closeModal}>X</span>
-            {renderStep()}
+      <Modal
+        open={isModalOpen}
+        onClose={closeModal}
+        title="Make a deposit"
+        description="Add funds to your Zillion Capital savings"
+        icon={<ArrowDownToLine className="h-5 w-5" />}
+        footer={renderFooter()}
+      >
+        {successMessage ? (
+          <div className="flex flex-col items-center py-6 text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-accent-50 text-accent-600">
+              <CheckCircle2 className="h-7 w-7" />
+            </span>
+            <p className="mt-4 font-display text-lg font-semibold text-slate-900">Deposit submitted</p>
+            <p className="mt-1 max-w-sm text-sm text-slate-500">{successMessage}</p>
           </div>
-        </div>
-      )}
+        ) : (
+          <>
+            <Stepper steps={steps} current={currentStep} />
+            {renderStep()}
+            {error && <Alert tone="error" className="mt-4">{error}</Alert>}
+          </>
+        )}
+      </Modal>
     </>
   );
 };

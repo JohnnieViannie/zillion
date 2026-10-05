@@ -18,6 +18,7 @@ header('Content-Type: application/json');
 
     // Include the database configuration file
     include 'config.php';
+    include_once 'loan_rates.php';
 
     // Enable exceptions for PDO errors
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -28,8 +29,12 @@ header('Content-Type: application/json');
 
         // Validate and sanitize input
         $amount = filter_var($input['amount'], FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
-        $period = filter_var($input['period'], FILTER_SANITIZE_NUMBER_INT);
-        $payback = filter_var($input['payback'], FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
+        $period = (int) filter_var($input['period'], FILTER_SANITIZE_NUMBER_INT);
+
+        if ((float) $amount <= 0 || !array_key_exists($period, loanStandardRates())) {
+            echo json_encode(['status' => 'error', 'message' => 'Choose a valid amount and a 30, 90 or 180 day plan.']);
+            exit;
+        }
 
            $date = date('d:m:Y');
         $status = 'ongoing';
@@ -52,6 +57,8 @@ $user = $stmt->fetch(PDO::FETCH_ASSOC);
     
 if($user){
   $idz = $user['user_id'];
+  $terms = computeLoanTerms($pdo, $idz, $amount, $period);
+  $payback = $terms['payback'];
 
 
     // Now you have the user ID, do something with it
@@ -70,7 +77,13 @@ if($user){
         ])){
             
         // Send a success response
-        echo json_encode(['status' => 'success', 'message' => 'Loan request stored successfully.']);
+        echo json_encode([
+            'status' => 'success',
+            'message' => 'Loan request stored successfully.',
+            'payback' => $payback,
+            'rate' => $terms['rate'],
+            'reduced_rate' => $terms['reduced']
+        ]);
         
         }
 } else {

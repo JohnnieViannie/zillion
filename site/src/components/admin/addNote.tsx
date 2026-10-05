@@ -1,76 +1,78 @@
-import {  useState } from 'react';
-import axios from "axios";
-function AddNote(){
-  
+import { useState } from 'react';
+import axios from 'axios';
+import { Megaphone } from 'lucide-react';
+import { Alert, Button, Modal, Textarea } from '../ui';
+
+function AddNote() {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [notificationText, setNotificationText] = useState<string>('');
-    const handleOpenModal = () => setIsModalOpen(true);
-  const handleCloseModal = () => setIsModalOpen(false);
+  const [result, setResult] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
+
+  const handleCloseModal = () => {
+    setIsModalOpen(false);
+    setResult(null);
+  };
 
   const handleSendNotification = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsLoading(true);
+    setResult(null);
 
     try {
       const response = await axios.post('https://zillioncapital.app/server/send_note.php', {
         message: notificationText,
       });
-
       if (response.status === 200) {
-        alert('Notification sent successfully!');
-        setIsModalOpen(false);
+        setResult({ tone: 'success', message: 'Notification sent successfully!' });
         setNotificationText('');
       } else {
-        alert('Failed to send notification');
+        setResult({ tone: 'error', message: 'Failed to send notification' });
       }
     } catch (error) {
       console.error('Error:', error);
-      alert('Failed to send notification');
+      setResult({ tone: 'error', message: 'Failed to send notification' });
     } finally {
       setIsLoading(false);
     }
   };
+
   return (
-    <>                  
-    <button className="btn d-inline-flex btn-sm btn-primary mx-1" onClick={handleOpenModal}>
-                       <span className="pe-2">
-                          <i className="bi bi-plus"></i>
-                        </span>
-                        <span> Notification</span>
-                      </button>
-                            {isModalOpen && (
-        <div className="modal-overlay show" style={{ display: 'block' }}>
-          <div className="modal-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">Send Notification</h5>
-                <button type="button" className="btn-close" onClick={handleCloseModal}></button>
-              </div>
-              <div className="modal-body">
-                <form onSubmit={handleSendNotification}>
-                  <div className="mb-3">
-                    <label htmlFor="notification-text" className="form-label">Notification Message</label>
-                    <textarea
-                      id="notification-text"
-                      className="form-control"
-                      rows={4} // Corrected the type from string to number
-                      value={notificationText}
-                      onChange={(e) => setNotificationText(e.target.value)}
-                      required
-                    ></textarea>
-                  </div>
-                  <button type="submit" className="btn btn-primary">
-                    {isLoading ? 'Sending...' : 'Send'}
-                  </button>
-                </form>
-              </div>
-            </div>
+    <>
+      <Button variant="outline" size="sm" onClick={() => setIsModalOpen(true)} leftIcon={<Megaphone className="h-4 w-4 text-brand-600" />}>
+        Notification
+      </Button>
+
+      <Modal
+        open={isModalOpen}
+        onClose={handleCloseModal}
+        title="Send notification"
+        description="Broadcast a message to all members"
+        icon={<Megaphone className="h-5 w-5" />}
+      >
+        <form onSubmit={handleSendNotification} className="space-y-4">
+          <Textarea
+            label="Message"
+            rows={5}
+            value={notificationText}
+            onChange={(e) => setNotificationText(e.target.value)}
+            placeholder="Write your announcement…"
+            required
+            autoFocus
+          />
+          {result && <Alert tone={result.tone}>{result.message}</Alert>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={handleCloseModal}>
+              Close
+            </Button>
+            <Button type="submit" loading={isLoading}>
+              {isLoading ? 'Sending...' : 'Send'}
+            </Button>
           </div>
-        </div>
-      )}
-                          </>
-    )
-  
+        </form>
+      </Modal>
+    </>
+  );
 }
+
 export default AddNote;

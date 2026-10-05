@@ -13,6 +13,7 @@ if ($method == "OPTIONS") {
 
 // Include the database configuration file
 include 'config.php';
+include_once 'withdraw_window.php';
 
 // Enable exceptions for PDO errors
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -21,6 +22,7 @@ $data = json_decode(file_get_contents('php://input'), true);
 
 if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($data['id'])) {
     $userId = $data['id'];
+    include 'rank.php';
     try {
         // Debug log
         $debugLog = [];
@@ -422,9 +424,10 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($data['id'])) {
         $stmt = $pdo->prepare($query);
         $stmt->execute(['user_id' => $userId]);
         $notes = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
+ 
         // 9. Prepare response
         $responseData = [
+            'rank'=>$ranker,
             'userDetails' => $userDetailz,
             'loanButton' => $loanBalance === 0,
             'total_intrest' => $totalIntrestAvailable,
@@ -439,6 +442,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($data['id'])) {
             'note' => $notes,
             'paidLoan' => $totalPaid,
             'loans_paid' => $loansPaid,
+            'withdraw_window' => getWithdrawWindow($pdo, $userId),
+            'savings' => $savings,
             'credit_score' => $score,
             'credit_details' => [
                 'explanation' => implode(' ', $explanation),

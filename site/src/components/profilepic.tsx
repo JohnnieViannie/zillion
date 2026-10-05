@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import MyData from '../hooks/user'; // Import the custom hook
+import { Camera, UserRound } from 'lucide-react';
+import MyData from '../hooks/user';
+import { Alert, Avatar, Button, Card, CardFooter, CardHeader, Skeleton } from './ui';
+import { avatarUrl, getStoredUser } from '../lib/user';
 
 interface UserDetails {
   email: string;
@@ -14,10 +17,10 @@ interface UserResponse {
 }
 
 function ProfilePictureSection() {
-  const { userData, isLoading, error: hookError } = MyData() as {
+  const { userData, isLoading, error: hookError } = MyData() as unknown as {
     userData: UserResponse | null;
     isLoading: boolean;
-    error: string | null; // Use string instead of ErrorType
+    error: Error | null;
   };
 
   const [newProfilePicture, setNewProfilePicture] = useState<File | null>(null);
@@ -28,11 +31,16 @@ function ProfilePictureSection() {
   const [success, setSuccess] = useState<string>('');
   const [isUploading, setIsUploading] = useState<boolean>(false);
 
+  const stored = getStoredUser();
+  const fullName = [stored.first_name, stored.last_name].filter(Boolean).join(' ');
+
   const handlePictureChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       setNewProfilePicture(file);
       setPreview(URL.createObjectURL(file));
+      setSuccess('');
+      setError('');
     }
   };
 
@@ -41,9 +49,8 @@ function ProfilePictureSection() {
       setEmail(userData.data.userDetails.email);
       setCurrentProfilePicture(userData.data.userDetails.profile_picture);
     }
-
     if (hookError) {
-      setError(hookError);
+      setError(hookError.message);
     }
   }, [userData, hookError]);
 
@@ -82,47 +89,45 @@ function ProfilePictureSection() {
     }
   };
 
-  if (isLoading) return <p>Loading...</p>;
-
   return (
-    <div className="project-box-wrapper profile-picture-section">
-      <div className="project-box" style={{ backgroundColor: '#f9f9f9' }}>
-        <h2>Update Profile Picture</h2>
-        {error && <p className="error">{error}</p>}
-        {success && <p className="success">{success}</p>}
-        <div className="profile-picture-container">
-          <div className="picture-wrapper">
-            <label htmlFor="profilePicture" className="upload-label">
-              <div className="current-picture">
-                <img
-                  src={preview || `https://zillioncapital.app/server/${currentProfilePicture}`}
-                  alt="Profile"
-                  className="profile-picture"
-                />
-                <div className="overlay">
-                  <p>Change Picture</p>
-                </div>
-              </div>
+    <Card className="h-full">
+      <form onSubmit={handleSubmit} className="flex h-full flex-col">
+        <CardHeader title="Profile photo" description="This is shown across your account." icon={<UserRound className="h-5 w-5" />} />
+        <div className="flex flex-1 flex-col items-center gap-4 p-6 text-center">
+          {isLoading ? (
+            <Skeleton className="h-28 w-28 rounded-full" />
+          ) : (
+            <label htmlFor="profilePicture" className="group relative cursor-pointer">
+              <Avatar
+                src={preview || (currentProfilePicture ? avatarUrl(currentProfilePicture) : undefined)}
+                name={fullName}
+                size="xl"
+                className="!h-28 !w-28 ring-4 ring-brand-50"
+              />
+              <span className="absolute inset-0 flex items-center justify-center rounded-full bg-slate-900/50 opacity-0 transition group-hover:opacity-100">
+                <Camera className="h-6 w-6 text-white" />
+              </span>
+              <span className="absolute bottom-1 right-1 flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-white shadow ring-2 ring-white">
+                <Camera className="h-4 w-4" />
+              </span>
             </label>
-            <input
-              type="file"
-              id="profilePicture"
-              accept="image/*"
-              onChange={handlePictureChange}
-              style={{ display: 'none' }}
-            />
+          )}
+          <input type="file" id="profilePicture" accept="image/*" onChange={handlePictureChange} className="sr-only" />
+          <div>
+            <p className="font-display font-semibold text-slate-900">{fullName || 'Your name'}</p>
+            <p className="text-sm text-slate-500">{email || stored.email}</p>
           </div>
+          <p className="text-xs text-slate-500">Click the photo to choose a new image. JPG or PNG work best.</p>
+          {error && <Alert tone="error" className="w-full text-left">{error}</Alert>}
+          {success && <Alert tone="success" className="w-full text-left">{success}</Alert>}
         </div>
-        <button 
-          type="submit" 
-          className="submit-button" 
-          onClick={handleSubmit}
-          disabled={isUploading}
-        >
-          {isUploading ? 'Uploading...' : 'Update'}
-        </button>
-      </div>
-    </div>
+        <CardFooter className="justify-end">
+          <Button type="submit" loading={isUploading} disabled={!newProfilePicture}>
+            {isUploading ? 'Uploading...' : 'Save photo'}
+          </Button>
+        </CardFooter>
+      </form>
+    </Card>
   );
 }
 

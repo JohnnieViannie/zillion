@@ -1,32 +1,32 @@
 import { useState, ChangeEvent, FormEvent } from 'react';
 import axios from 'axios';
-import 'react-phone-input-2/lib/style.css'; // Import the styling for the phone input
-import PhoneInput from 'react-phone-input-2';
-function AddUser(){
+import { CheckCircle2, UserPlus } from 'lucide-react';
+import { Alert, Button, Input, Modal, PhoneField, Select, Stepper } from '../ui';
+
+const emptyForm = {
+  firstName: '',
+  secondName: '',
+  email: '',
+  phoneNumber: '',
+  day: '',
+  month: '',
+  year: '',
+  gender: '',
+};
+
+function AddUser() {
   const [error, setError] = useState('');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-    const [step, setStep] = useState(1);
-  const [formData, setFormData] = useState({
-    firstName: '',
-    secondName: '',
-    email: '',
-    phoneNumber: '',
-    day: '',
-    month: '',
-    year: '',
-    gender: '',
-   
-  });
-    const handlePhoneChange = (value: string) => {
-    setFormData({
-      ...formData,
-      phoneNumber: value,
-    });
+  const [step, setStep] = useState(1);
+  const [formData, setFormData] = useState(emptyForm);
+
+  const handlePhoneChange = (value: string) => {
+    setFormData({ ...formData, phoneNumber: value });
   };
 
   const validateForm = () => {
-    const { firstName, secondName, email, phoneNumber, day, month, year, gender} = formData;
+    const { firstName, secondName, email, phoneNumber, day, month, year, gender } = formData;
     if (!firstName || !secondName || !email || !phoneNumber || !day || !month || !year || !gender) {
       setError('All fields are required.');
       return false;
@@ -34,42 +34,38 @@ function AddUser(){
     return true;
   };
 
-  // Explicitly type the event as FormEvent<HTMLFormElement>
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
-
+    if (step < 3) {
+      nextStep();
+      return;
+    }
     if (!validateForm()) return;
 
     const dateOfBirth = `${formData.year}-${formData.month}-${formData.day}`;
     const dataToSubmit = { ...formData, dateOfBirth };
- 
-    setIsLoading(true);
 
+    setIsLoading(true);
     try {
       const response = await axios.post('https://zillioncapital.app/server/add_user.php', dataToSubmit);
-      
       if (response.data.status === 'success') {
-
- 
-        setStep(4); // Move to the verification step
+        setStep(4);
       } else {
         setError('An error occurred. Please try again.');
       }
     } catch (err) {
       if (axios.isAxiosError(err)) {
         setError(err.response?.data?.message || 'An error occurred. Please try again.');
-        console.log(err);
       } else {
         setError('An unexpected error occurred. Please try again.');
-        console.log(err);
       }
+      console.log(err);
     } finally {
       setIsLoading(false);
     }
   };
 
- 
   const nextStep = () => {
     setError('');
     setStep(step + 1);
@@ -83,162 +79,130 @@ function AddUser(){
   const days = Array.from({ length: 31 }, (_, i) => i + 1);
   const months = [
     'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December'
+    'July', 'August', 'September', 'October', 'November', 'December',
   ];
   const years = Array.from({ length: 100 }, (_, i) => new Date().getFullYear() - i);
- 
 
-    const handleOpenModal = () => setIsModalOpen(true);
-  const handleCloseModal = () => setIsModalOpen(false);
-
-  
-    const handleInputChange = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+  const handleCloseModal = () => {
+    setIsModalOpen(false);
+    if (step === 4) {
+      setStep(1);
+      setFormData(emptyForm);
+    }
+    setError('');
   };
-  return (
-    <>                  
-    <a className="btn d-inline-flex btn-sm btn-neutral border-base mx-1" onClick={handleOpenModal}>
-                       <span className="pe-2">
-                          <i className="bi bi-plus"></i>
-                        </span>
-                        <span>User</span>
-                      </a>
-                            {isModalOpen && (
-        <div className="modal-overlay show" style={{ display: 'block' }}>
-          <div className="modal-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">Add user</h5>
-                <button type="button" className="btn-close" onClick={handleCloseModal}></button>
-              </div>
-              <div className="modal-body">          <form onSubmit={ handleSubmit}>
-           
 
+  const handleInputChange = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    setFormData({ ...formData, [e.target.name]: e.target.value });
+  };
+
+  return (
+    <>
+      <Button size="sm" onClick={() => setIsModalOpen(true)} leftIcon={<UserPlus className="h-4 w-4" />}>
+        Add member
+      </Button>
+
+      <Modal
+        open={isModalOpen}
+        onClose={handleCloseModal}
+        title="Add a new member"
+        description="Create a Zillion Capital account on behalf of a member"
+        icon={<UserPlus className="h-5 w-5" />}
+      >
+        <form onSubmit={handleSubmit}>
+          {step < 4 && <Stepper steps={['Name', 'Contact', 'Details']} current={step} />}
+
+          <div className="space-y-4">
             {step === 1 && (
-              <>
-                <input
-                  type="text"
-                  name="firstName"
-                  placeholder="First Name"
-                  value={formData.firstName}
-                  onChange={handleInputChange}
-                />
-                <input
-                  type="text"
-                  name="secondName"
-                  placeholder="Second Name"
-                  value={formData.secondName}
-                  onChange={handleInputChange}
-                />
-              </>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Input label="First name" name="firstName" value={formData.firstName} onChange={handleInputChange} autoFocus />
+                <Input label="Last name" name="secondName" value={formData.secondName} onChange={handleInputChange} />
+              </div>
             )}
 
             {step === 2 && (
               <>
-                <input
-                  type="email"
-                  name="email"
-                  placeholder="Email"
-                  value={formData.email}
-                  onChange={handleInputChange}
-                /> 
-                <br></br><br></br>
-                <PhoneInput
-                  country={'ug'}
-                  value={formData.phoneNumber}
-                  onChange={handlePhoneChange}
-                  placeholder="Phone Number"
-                  enableAreaCodes={true}
-                  enableTerritories={true}
-                  disableDropdown={false}
-                  autoFormat={true}
-                />
+                <Input label="Email address" type="email" name="email" value={formData.email} onChange={handleInputChange} autoFocus />
+                <PhoneField label="Phone number" value={formData.phoneNumber} onChange={handlePhoneChange} />
               </>
             )}
 
             {step === 3 && (
               <>
-                <p>Enter date of birth</p>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <select
-                    name="day"
-                    value={formData.day}
-                    onChange={handleInputChange}
-                    style={{ width: '30%' }}
-                  >
-                    <option value="">Day</option>
-                    {days.map(day => (
-                      <option key={day} value={day}>{day}</option>
-                    ))}
-                  </select>
-
-                  <select
-                    name="month"
-                    value={formData.month}
-                    onChange={handleInputChange}
-                    style={{ width: '35%' }}
-                  >
-                    <option value="">Month</option>
-                    {months.map((month, index) => (
-                      <option key={index} value={index + 1}>{month}</option>
-                    ))}
-                  </select>
-
-                  <select
-                    name="year"
-                    value={formData.year}
-                    onChange={handleInputChange}
-                    style={{ width: '35%' }}
-                  >
-                    <option value="">Year</option>
-                    {years.map(year => (
-                      <option key={year} value={year}>{year}</option>
-                    ))}
-                  </select>
+                <div>
+                  <p className="mb-1.5 text-sm font-medium text-slate-700">Date of birth</p>
+                  <div className="grid grid-cols-3 gap-3">
+                    <Select name="day" value={formData.day} onChange={handleInputChange} aria-label="Day">
+                      <option value="">Day</option>
+                      {days.map((day) => (
+                        <option key={day} value={day}>
+                          {day}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select name="month" value={formData.month} onChange={handleInputChange} aria-label="Month">
+                      <option value="">Month</option>
+                      {months.map((month, index) => (
+                        <option key={month} value={index + 1}>
+                          {month}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select name="year" value={formData.year} onChange={handleInputChange} aria-label="Year">
+                      <option value="">Year</option>
+                      {years.map((year) => (
+                        <option key={year} value={year}>
+                          {year}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 </div>
-<br></br>
-                <select
-                  name="gender"
-                  value={formData.gender}
-                  onChange={handleInputChange}
-                >
-                  <option value="">Select Gender</option>
+                <Select label="Gender" name="gender" value={formData.gender} onChange={handleInputChange}>
+                  <option value="">Select gender</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
-                </select>
-
+                </Select>
               </>
             )}
 
             {step === 4 && (
-              <>
-                <p>User has been successfully added on Zillioncapital</p>
-
-              </>
+              <div className="flex flex-col items-center py-6 text-center">
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-accent-50 text-accent-600">
+                  <CheckCircle2 className="h-7 w-7" />
+                </span>
+                <p className="mt-4 font-display text-lg font-semibold text-slate-900">Member added</p>
+                <p className="mt-1 text-sm text-slate-500">The user has been successfully added to Zillion Capital.</p>
+              </div>
             )}
 
-            {error && <p>{error}</p>}
-
-            <div className="button-container-reg">
-              <div className="button-container" style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
-                {step > 1 && step < 5 && <button type="button" onClick={prevStep}>Previous</button>}
-                {step < 3 && <button type="button" onClick={nextStep}>Next</button>}
-                {step === 3 && <button type="submit">{isLoading ? 'Processing...' : 'Submit'}</button>}
-
-              </div>
-            </div>
-          </form>
-
-              </div>
-            </div>
+            {error && <Alert tone="error">{error}</Alert>}
           </div>
-        </div>
-      )}
-                          </>
-    )
-  
+
+          <div className="mt-6 flex justify-end gap-2">
+            {step === 4 ? (
+              <Button onClick={handleCloseModal}>Done</Button>
+            ) : (
+              <>
+                {step > 1 ? (
+                  <Button variant="outline" onClick={prevStep}>
+                    Back
+                  </Button>
+                ) : (
+                  <Button variant="outline" onClick={handleCloseModal}>
+                    Cancel
+                  </Button>
+                )}
+                <Button type="submit" loading={isLoading}>
+                  {step < 3 ? 'Continue' : isLoading ? 'Processing...' : 'Create member'}
+                </Button>
+              </>
+            )}
+          </div>
+        </form>
+      </Modal>
+    </>
+  );
 }
+
 export default AddUser;

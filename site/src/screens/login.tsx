@@ -1,12 +1,14 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
+import { ArrowRight, Mail } from 'lucide-react';
+import AuthLayout, { PasswordInput } from '../components/layout/AuthLayout';
+import { Alert, Button, Input } from '../components/ui';
 
 function Login() {
   const [formData, setFormData] = useState({ email: '', password: '' });
-  const [isSignUp, setIsSignUp] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false); // State to toggle password visibility
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({
@@ -32,14 +34,13 @@ function Login() {
     setIsLoading(true);
 
     try {
-      const url = isSignUp ? 'https://zillioncapital.app/server/signup.php' : 'https://zillioncapital.app/server/login.php';
-      const response = await axios.post(url, formData);
+      const response = await axios.post('https://zillioncapital.app/server/login.php', formData);
       if (response.data.status === 'success') {
         localStorage.setItem('token', 'viannie');
         localStorage.setItem('userData', JSON.stringify(response.data));
-        window.location.href = isSignUp ? '/' : '/dashboard';
+        window.location.href = '/dashboard';
       } else {
-        setError("Wrong password or email");
+        setError('Wrong password or email');
       }
     } catch (err) {
       if (axios.isAxiosError(err)) {
@@ -53,79 +54,59 @@ function Login() {
   };
 
   return (
-    <div className="boi">
-      <div className="container-reg">
-        <div className={`form-container-reg ${isSignUp ? 'sign-up' : 'sign-in'}`}>
-          <form onSubmit={handleSubmit}>
-            <div style={{ marginBottom: "20px" }}>
-              <img width="70" src="/logo.png" alt="Logo" />
-            </div>
-            <h1>{isSignUp ? 'Create Account' : 'Sign In'}</h1>
-            <span>{isSignUp ? 'or use your email for registration' : 'or use your email for login'}</span>
-            {isSignUp && <input type="text" name="name" placeholder="Name" />}
-            <input
-              type="email"
-              name="email"
-              placeholder="Email"
-              value={formData.email}
-              onChange={handleInputChange}
-            />
-            <div style={{ position: 'relative', width:'100%' }}>
-              <input 
-                type={showPassword ? 'text' : 'password'}
-                name="password"
-                placeholder="Password"
-                value={formData.password}
-                onChange={handleInputChange}
-              />
-              <span
-                onClick={() => setShowPassword(!showPassword)}
-                style={{
-                  position: 'absolute',
-                  right: '10px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
-              >
-                {showPassword ? (
-<img width="20px" src ="/eye.png"/>
-                ) : (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
-                    <path d="M0 8s3-5.5 8-5.5S16 8 16 8s-3 5.5-8 5.5S0 8 0 8zm8 4.5a4.5 4.5 0 100-9 4.5 4.5 0 000 9zm0-1a3.5 3.5 0 110-7 3.5 3.5 0 010 7z"/>
-                  </svg>
-                )}
-              </span>
-            </div>
-            <button type="submit">
-              {isLoading ? (isSignUp ? 'Registering...' : 'Logging in...') : (isSignUp ? 'Sign Up' : 'Sign In')}
-            </button>
-            <a href="/forgot"><p>Forgot password?</p></a>
-            {error && <p style={{color:'red'}}>{error}</p>}
-          </form>
-        </div>
-        <div className="toggle-container-reg sm-hide">
-          <div className="toggle">
-            <div className="toggle-panel toggle-left">
-              <h1>Welcome Back!</h1>
-              <p>Enter your personal details to use all site features</p>
-              <button className="hidden" id="login" onClick={() => setIsSignUp(false)}>
-                Sign In
-              </button>
-            </div>
-            <div className="toggle-panel toggle-right">
-              <h1>Hello, Welcome to Zillion Capital</h1>
-              <p>Register with your personal details to use all site features</p>
-              <button className="hidden" id="register" onClick={() => setIsSignUp(true)}>
-                Sign Up
-              </button>
-            </div>
+    <AuthLayout
+      title="Welcome back"
+      description="Sign in to your Zillion Capital account to continue."
+      footer={
+        <>
+          Don&apos;t have an account?{' '}
+          <Link to="/signup" className="font-semibold text-brand-600 hover:text-brand-700">
+            Create one
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        {error && <Alert tone="error">{error}</Alert>}
+
+        <Input
+          label="Email address"
+          type="email"
+          name="email"
+          placeholder="you@example.com"
+          autoComplete="email"
+          value={formData.email}
+          onChange={handleInputChange}
+          prefix={<Mail className="h-4 w-4" />}
+          className="!pl-10"
+        />
+
+        <div className="space-y-2">
+          <PasswordInput
+            name="password"
+            placeholder="Enter your password"
+            autoComplete="current-password"
+            value={formData.password}
+            onChange={handleInputChange}
+          />
+          <div className="flex justify-end">
+            <Link to="/forgot" className="text-sm font-medium text-brand-600 hover:text-brand-700">
+              Forgot password?
+            </Link>
           </div>
         </div>
-      </div>
-    </div>
+
+        <Button type="submit" size="lg" fullWidth loading={isLoading} rightIcon={<ArrowRight className="h-4 w-4" />}>
+          {isLoading ? 'Signing in...' : 'Sign in'}
+        </Button>
+        <p className="text-center text-sm text-slate-500">
+          Group member?{' '}
+          <Link to="/member-login" className="font-semibold text-brand-600 hover:text-brand-700">
+            Sign in here
+          </Link>
+        </p>
+      </form>
+    </AuthLayout>
   );
 }
 

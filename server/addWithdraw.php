@@ -126,14 +126,22 @@ try {
         ]);
         exit;
     }
+    $stmtGroup = $pdo->prepare("SELECT COUNT(*) as count FROM members WHERE group_id = :user_id");
+    $stmtGroup->bindParam(':user_id', $userId, PDO::PARAM_INT);
+    $stmtGroup->execute();
+    $groupResult = $stmtGroup->fetch(PDO::FETCH_ASSOC);
+    $isGroupLeader = $groupResult['count'] > 0;
 
+    // Prepare deposit insertion with allocated status
+    $allocated = $isGroupLeader ? 0 : '';
     // Now insert the withdraw into the withdraw table
-    $stmt = $pdo->prepare("INSERT INTO  withdraw(user_id, amount,mm, created, status) VALUES (:user_id, :amount,:mm, :created, :status)");
+    $stmt = $pdo->prepare("INSERT INTO  withdraw(user_id, amount,mm, created, status,allocated) VALUES (:user_id, :amount,:mm, :created, :status,:allocated)");
     $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
     $stmt->bindParam(':amount', $amount, PDO::PARAM_STR);
     $stmt->bindParam(':mm', $phone, PDO::PARAM_STR);
     $stmt->bindParam(':status', $status, PDO::PARAM_STR);
     $stmt->bindParam(':created', $date, PDO::PARAM_STR);
+    $stmt->bindParam(':allocated', $allocated, PDO::PARAM_STR);
 
     if ($stmt->execute()) {
         echo json_encode(['status' => 'success', 'message' => 'Withdraw successful.']);

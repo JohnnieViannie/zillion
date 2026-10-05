@@ -21,7 +21,7 @@ if ($token) {
         $email = urlencode($row['email']);
 
         // Redirect to the password change component with email and token in the URL
-        header("Location: https://zillioncapital.app/changepassword?email=$email");
+        header("Location: https://app.zillioncapital.app/changepassword?email=$email");
         exit;
     } else {
         // If the token is invalid or expired

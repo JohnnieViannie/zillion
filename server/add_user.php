@@ -50,11 +50,11 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     }
 
 
-   
+    $status = "1";
 
     // Prepare the SQL statement to insert the new user along with the verification code
-    $query = "INSERT INTO users (first_name, last_name, email, phone_number, dob, gender) 
-              VALUES (:firstName, :secondName, :email, :phoneNumber, :dateOfBirth, :gender)";
+    $query = "INSERT INTO users (first_name, last_name, email, phone_number, dob, gender, `status`) 
+              VALUES (:firstName, :secondName, :email, :phoneNumber, :dateOfBirth, :gender, :status)";
     
     $stmt = $pdo->prepare($query);
 
@@ -65,16 +65,19 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     $stmt->bindParam(':phoneNumber', $phoneNumber);
     $stmt->bindParam(':dateOfBirth', $dateOfBirth);
     $stmt->bindParam(':gender', $gender);
+    $stmt->bindParam(':status', $status);
 
     
     // Execute the query and check if the insertion was successful
-    if ($stmt->execute()) {
-        // Optionally, send the verification code via SMS or email here
-        // For example, using an SMS or email API to send $verificationCode to $phoneNumber or $email
-
-        echo json_encode(['status' => 'success', 'message' => 'Signup successful, verification code sent']);
-    } else {
-        echo json_encode(['status' =>'error', 'message' => 'Signup failed, please try again']);
+    try {
+       
+        if ($stmt->execute()) {
+            echo json_encode(['status' => 'success', 'message' => 'Signup successful, verification code sent']);
+        } else {
+            echo json_encode(['status' => 'error', 'message' => 'Signup failed, please try again']);
+        }
+    } catch (PDOException $e) {
+        echo json_encode(['status' => 'error', 'message' => 'Database error: ' . $e->getMessage()]);
     }
 } else {
     echo json_encode(['status' => 'error', 'message' => 'Invalid request method']);

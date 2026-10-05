@@ -38,6 +38,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute();
             $response['loan_details'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+            // Every loan the member has, with how much is paid and still owed.
+            $stmt = $pdo->prepare("
+                SELECT l.id, l.amount, l.payback, l.duration, l.created, l.status, l.approved,
+                       COALESCE(pl.paid, 0) AS paid,
+                       GREATEST(l.payback - COALESCE(pl.paid, 0), 0) AS balance
+                FROM loan l
+                LEFT JOIN (SELECT loan_id, SUM(amount) AS paid FROM pay_loan GROUP BY loan_id) pl ON pl.loan_id = l.id
+                WHERE l.user_id = :user_id
+                ORDER BY l.id DESC
+            ");
+            $stmt->bindParam(':user_id', $user_id, PDO::PARAM_INT);
+            $stmt->execute();
+            $response['loans'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
             // Send the response as JSON
             echo json_encode($response);
 

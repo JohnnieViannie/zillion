@@ -53,6 +53,19 @@ try {
 
         // Execute the statement
         if ($stmt->execute()) {
+
+            $reference = date('YmdHis') . '_zillion_interest';
+            $data['user_id'] = 2;
+            $data['type'] = 'Expense';
+            $data['amount'] = $amount;
+            $data['reference'] = $reference;
+            $data['msisdn'] = '+256 773 173315';
+            $data['currency'] = 'UGX';
+            $relworx_response = [
+                'message' => 'transaction was successful',
+                'internal_reference' => null
+            ];
+            include 'off_transaction.php';
             echo json_encode(['status' => 'success', 'message' => 'Expense added successfully.']);
         } else {
             echo json_encode(['status' => 'error', 'message' => 'Failed to add expense.']);

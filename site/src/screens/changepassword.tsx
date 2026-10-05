@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
-import { useLocation } from 'react-router-dom'; // Import to access the current URL
+import { ArrowLeft } from 'lucide-react';
+import AuthLayout, { PasswordInput } from '../components/layout/AuthLayout';
+import { Alert, Button } from '../components/ui';
 
 function ChangePassword() {
   const [formData, setFormData] = useState({ newPassword: '', confirmPassword: '' });
@@ -9,13 +12,11 @@ function ChangePassword() {
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState('');
 
-  const location = useLocation(); // Hook to get the current location (URL)
+  const location = useLocation();
 
   useEffect(() => {
-    // Extract email from the URL query parameters
     const params = new URLSearchParams(location.search);
-    const emailFromUrl = params.get('email');
-    setEmail(emailFromUrl);
+    setEmail(params.get('email'));
   }, [location]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -52,11 +53,10 @@ function ChangePassword() {
 
     setIsLoading(true);
 
-      
     try {
       const response = await axios.post('https://zillioncapital.app/server/changePassword.php', {
         ...formData,
-        email, // Include the email in the request body
+        email,
       });
       if (response.data.status === 'success') {
         setMessage('Your password has been successfully changed.');
@@ -75,37 +75,56 @@ function ChangePassword() {
   };
 
   return (
-    <div className="boi">
-      <div className="container-reg">
-        <div className="form-container-reg sign-in">
-          <form onSubmit={handleSubmit}>
-            <div style={{ marginBottom: "20px" }}>
-              <img width="70" src="/logo.png" alt="Logo" />
-            </div>
-            <h1>Change Password</h1>
-            <input
-              type="password"
-              name="newPassword"
-              placeholder="New Password"
-              value={formData.newPassword}
-              onChange={handleInputChange}
-            />
-            <input
-              type="password"
-              name="confirmPassword"
-              placeholder="Confirm Password"
-              value={formData.confirmPassword}
-              onChange={handleInputChange}
-            />
-            <button type="submit">
-              {isLoading ? 'Changing password...' : 'Change Password'}
-            </button>
-            {error && <p>{error}</p>}
-            {message && <p>{message}</p>}
-          </form>
-        </div>
-      </div>
-    </div>
+    <AuthLayout
+      title="Set a new password"
+      description={
+        email ? (
+          <>
+            Choose a new password for <span className="font-medium text-slate-700">{email}</span>.
+          </>
+        ) : (
+          'Choose a strong password you haven’t used before.'
+        )
+      }
+      footer={
+        <Link to="/" className="inline-flex items-center gap-1.5 font-semibold text-brand-600 hover:text-brand-700">
+          <ArrowLeft className="h-4 w-4" /> Back to sign in
+        </Link>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        {error && <Alert tone="error">{error}</Alert>}
+        {message && (
+          <Alert tone="success" title="Password updated">
+            {message}{' '}
+            <Link to="/" className="font-semibold underline">
+              Sign in now
+            </Link>
+          </Alert>
+        )}
+
+        <PasswordInput
+          label="New password"
+          name="newPassword"
+          placeholder="Enter a new password"
+          autoComplete="new-password"
+          value={formData.newPassword}
+          onChange={handleInputChange}
+        />
+        <PasswordInput
+          label="Confirm password"
+          name="confirmPassword"
+          placeholder="Re-enter your new password"
+          autoComplete="new-password"
+          value={formData.confirmPassword}
+          onChange={handleInputChange}
+        />
+
+        <Button type="submit" size="lg" fullWidth loading={isLoading}>
+          {isLoading ? 'Updating password...' : 'Update password'}
+        </Button>
+      </form>
+    </AuthLayout>
   );
 }
 

@@ -48,7 +48,7 @@ include'config.php';
     }
 
     // Prepare the ranking response data
-    $rank = [
+    $ranker = [
         'currentUser' => $currentUser,
         'topUsers' => $topUsers
     ];

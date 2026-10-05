@@ -1,201 +1,188 @@
 import { useState } from 'react';
 import axios from 'axios';
-import 'react-phone-input-2/lib/style.css'; // Import the styling for the phone input
-import PhoneInput from 'react-phone-input-2';
+import { CalendarClock, Landmark } from 'lucide-react';
+import { Alert, Button, Input, Modal, OptionCard, PhoneField, Stepper } from '../ui';
+import { formatUGX } from '../../lib/format';
+import { LOAN_PERIODS, formatRate, reducedRate, standardRate } from '../../lib/loanRates';
+
+const rateText = (period: number) => `${formatRate(standardRate(period))} (${formatRate(reducedRate(period))} if within savings)`;
 
 function AddLoan() {
-    const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-    const [currentStep, setCurrentStep] = useState<number>(1);
-    const [loanAmount, setLoanAmount] = useState<number | undefined>(undefined);
-    const [phone, setPhone] = useState<string | undefined>(undefined); // Changed to string to match PhoneInput type
-    const [loanPeriod, setLoanPeriod] = useState<number>(30);
-    const [isLoading, setLoading] = useState<boolean>(false);
-    const [formError, setFormError] = useState<string | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [currentStep, setCurrentStep] = useState<number>(1);
+  const [loanAmount, setLoanAmount] = useState<number | undefined>(undefined);
+  const [phone, setPhone] = useState<string | undefined>(undefined);
+  const [loanPeriod, setLoanPeriod] = useState<number>(30);
+  const [isLoading, setLoading] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
-    const openModal = () => setIsModalOpen(true);
-    const closeModal = () => {
-        setIsModalOpen(false);
-        setCurrentStep(1);
-        setFormError(null);
+  const openModal = () => setIsModalOpen(true);
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setCurrentStep(1);
+    setFormError(null);
+    setSuccess(null);
+  };
+
+  const nextStep = () => {
+    setFormError(null);
+    setCurrentStep(currentStep + 1);
+  };
+  const prevStep = () => {
+    setFormError(null);
+    setCurrentStep(currentStep - 1);
+  };
+
+  const paybackRange = (period: number): string => {
+    if (loanAmount === undefined) return formatUGX(0);
+    const low = Math.round(loanAmount * (1 + reducedRate(period)));
+    const high = Math.round(loanAmount * (1 + standardRate(period)));
+    return `${formatUGX(low)} – ${formatUGX(high)}`;
+  };
+
+  const handleSubmit = async () => {
+    if (loanAmount === undefined || loanAmount <= 0) {
+      setFormError('Loan amount must be greater than zero.');
+      return;
+    }
+    if (!phone) {
+      setFormError('Phone number is required.');
+      return;
+    }
+
+    const loanData = {
+      amount: loanAmount,
+      period: loanPeriod,
+      phone,
     };
 
-    const nextStep = () => {
-        setCurrentStep(currentStep + 1);
-    };
+    try {
+      setLoading(true);
+      const response = await axios.post('https://zillioncapital.app/server/addLoan.php', loanData);
+      if (response.data.status === 'success') {
+        const { payback, rate, reduced_rate } = response.data;
+        setSuccess(
+          payback
+            ? `Loan recorded at ${formatRate(Number(rate))}${reduced_rate ? ' (reduced rate)' : ''}. Total payback ${formatUGX(payback)}.`
+            : 'Loan recorded successfully!',
+        );
+        setTimeout(() => window.location.reload(), 3000);
+      } else {
+        setFormError(response.data.message || 'Failed to request the loan. Please try again.');
+      }
+    } catch (error) {
+      setFormError('Failed to request the loan. Please try again.');
+      console.error(error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    const prevStep = () => {
-        setCurrentStep(currentStep - 1);
-    };
+  return (
+    <>
+      <Button variant="outline" size="sm" onClick={openModal} leftIcon={<Landmark className="h-4 w-4 text-brand-600" />}>
+        Issue loan
+      </Button>
 
-    const calculateTotalPaybackForPeriod = (period: number): number => {
-        if (loanAmount === undefined) return 0;
-        const interestRate = getInterestRateForPeriod(period);
-        const totalInterest = loanAmount * interestRate;
-        return Math.round(loanAmount + totalInterest);
-    };
-
-    const getInterestRateForPeriod = (period: number): number => {
-        switch (period) {
-            case 30:
-                return 0.04;
-            case 90:
-                return 0.10;
-            case 180:
-                return 0.15;
-            default:
-                return 0.04;
-        }
-    };
-
-    const handleSubmit = async () => {
-        if (loanAmount === undefined || loanAmount <= 0) {
-            setFormError('Loan amount must be greater than zero.');
-            return;
-        }
-
-        if (!phone) {
-            setFormError('Phone number is required.');
-            return;
-        }
-
-        const loanData = {
-            amount: loanAmount,
-            period: loanPeriod,
-            payback: calculateTotalPaybackForPeriod(loanPeriod),
-            phone: phone,
-        };
-
-        try {
-            setLoading(true);
-            const response = await axios.post('https://zillioncapital.app/server/addLoan.php', loanData);
-            
-            setLoading(false);
-            if (response.data.status === 'success') {
-                alert('Loan Requested Successfully!');
-                window.location.reload();
-                closeModal();
-            } else {
-                setFormError(response.data.message || 'Failed to request the loan. Please try again.');
-            }
-        } catch (error) {
-            setLoading(false);
-            setFormError('Failed to request the loan. Please try again.');
-            console.error(error);
-        }
-    };
-
-    const renderStep = () => {
-        switch (currentStep) {
-            case 1:
-                return (
-                    <div>
-                        <h2>Step 1: Enter Loan Amount</h2>
-                        <p style={{ textAlign: 'left' }}>Enter user's registered number</p>
-                        <PhoneInput
-                            country={'ug'}
-                            value={phone}
-                            onChange={(value) => setPhone(value)}
-                            placeholder="Phone Number"
-                            enableAreaCodes={true}
-                            enableTerritories={true}
-                            disableDropdown={false}
-                            autoFormat={true}
-                        />
-                        <input
-                            type="number"
-                            placeholder="Loan Amount"
-                            value={loanAmount ?? ''}
-                            onChange={(e) => setLoanAmount(Number(e.target.value))}
-                        />
-                        {loanAmount !== undefined && loanAmount > 0 && (
-                            <div className="review">
-                                <br />
-                                <p>Estimated Payback:</p>
-                                <p>
-                                    <span className="b">30 Days (4% Interest Rate):</span> Ugx {calculateTotalPaybackForPeriod(30).toLocaleString()}
-                                </p>
-                                <p>
-                                    <span className="b">90 Days (10% Interest Rate):</span> Ugx {calculateTotalPaybackForPeriod(90).toLocaleString()}
-                                </p>
-                                <p>
-                                    <span className="b">180 Days (15% Interest Rate):</span> Ugx {calculateTotalPaybackForPeriod(180).toLocaleString()}
-                                </p>
-                                <small>Based on the entered amount and available loan periods</small>
-                            </div>
-                        )}
-                        <div className="button-container">
-                            <button className="next-button" onClick={nextStep}>
-                                Next
-                            </button>
-                        </div>
-                    </div>
-                );
-            case 2:
-                return (
-                    <div>
-                        <h2>Step 2: Choose Repayment Plan</h2>
-                        <select value={loanPeriod} onChange={(e) => setLoanPeriod(Number(e.target.value))}>
-                            <option value={30}>30 Days (4% Interest)</option>
-                            <option value={90}>90 Days (10% Interest)</option>
-                            <option value={180}>180 Days (15% Interest)</option>
-                        </select>
-                        <div className="button-container">
-                            <button className="prev-button" onClick={prevStep}>
-                                Previous
-                            </button>
-                            <button className="next-button" onClick={nextStep}>
-                                Next
-                            </button>
-                        </div>
-                    </div>
-                );
-            case 3:
-                return (
-                    <div className="review">
-                        <h2>Step 3: Review & Submit</h2>
-                        <p>Review your loan request before submitting.</p>
-                        {formError && <p className="error">{formError}</p>}
-                        <ul>
-                            <li><span className="b">Amount:</span> Ugx {loanAmount?.toLocaleString()}</li>
-                            <li><span className="b">Loan Period:</span> {loanPeriod} {loanPeriod > 1 ? 'Days' : 'Day'}</li>
-                            <li><span className="b">Interest rate:</span> {getInterestRateForPeriod(loanPeriod) * 100}%</li>
-                            <li><span className="b">Total Amount to Pay Back:</span> Ugx {calculateTotalPaybackForPeriod(loanPeriod).toLocaleString()}</li>
-                        </ul>
-                        <div className="button-container">
-                            <button className="prev-button" onClick={prevStep}>
-                                Previous
-                            </button>
-                            <button className="next-button" onClick={handleSubmit}>
-                                {isLoading ? 'Processing' : 'Submit'}
-                            </button>
-                        </div>
-                    </div>
-                );
-            default:
-                return null;
-        }
-    };
-
-    return (
-        <>
-            <button onClick={openModal} className="btn d-inline-flex btn-sm btn-primary mx-1">
-                <span className="pe-2">
-                    <i className="bi bi-plus"></i>
-                </span>
-                <span>Loan</span>
-            </button>
-
-            {isModalOpen && (
-                <div className="modal-backdrop">
-                    <div className="modal-content">
-                        <span className="close-modal" onClick={closeModal}>X</span>
-                        <br />
-                        {renderStep()}
-                    </div>
-                </div>
+      <Modal
+        open={isModalOpen}
+        onClose={closeModal}
+        title="Issue a loan"
+        description="Record a loan for a member"
+        icon={<Landmark className="h-5 w-5" />}
+        footer={
+          <>
+            {currentStep > 1 ? (
+              <Button variant="outline" onClick={prevStep} disabled={isLoading}>
+                Back
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={closeModal}>
+                Cancel
+              </Button>
             )}
-        </>
-    );
+            {currentStep < 3 ? (
+              <Button onClick={nextStep} disabled={currentStep === 1 && (!phone || !loanAmount || loanAmount <= 0)}>
+                Continue
+              </Button>
+            ) : (
+              <Button onClick={handleSubmit} loading={isLoading}>
+                {isLoading ? 'Processing...' : 'Submit loan'}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <Stepper steps={['Amount', 'Plan', 'Review']} current={currentStep} />
+        <div className="space-y-4">
+          {currentStep === 1 && (
+            <>
+              <PhoneField label="Member's registered number" value={phone} onChange={setPhone} />
+              <Input
+                label="Loan amount"
+                type="number"
+                prefix="UGX"
+                placeholder="0"
+                value={loanAmount ?? ''}
+                onChange={(e) => setLoanAmount(e.target.value === '' ? undefined : Number(e.target.value))}
+              />
+              {loanAmount !== undefined && loanAmount > 0 && (
+                <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
+                  {LOAN_PERIODS.map((p) => (
+                    <li key={p} className="flex flex-wrap justify-between gap-x-3 px-4 py-2.5">
+                      <span className="text-slate-600">
+                        {p} days <span className="text-slate-400">· {rateText(p)}</span>
+                      </span>
+                      <span className="font-semibold text-slate-900 tabular-nums">{paybackRange(p)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+          {currentStep === 2 && (
+            <div className="space-y-3" role="radiogroup">
+              {LOAN_PERIODS.map((p) => (
+                <OptionCard
+                  key={p}
+                  selected={loanPeriod === p}
+                  onSelect={() => setLoanPeriod(p)}
+                  icon={<CalendarClock className="h-5 w-5" />}
+                  title={`${p} days`}
+                  description={rateText(p)}
+                />
+              ))}
+            </div>
+          )}
+          {currentStep === 3 && (
+            <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
+              {[
+                ['Phone', phone ? `+${phone}` : '—'],
+                ['Amount', formatUGX(loanAmount)],
+                ['Loan period', `${loanPeriod} days`],
+                ['Interest rate', rateText(loanPeriod)],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-3 px-4 py-3">
+                  <dt className="text-slate-500">{k}</dt>
+                  <dd className="text-right font-medium text-slate-900">{v}</dd>
+                </div>
+              ))}
+              <div className="flex justify-between gap-3 bg-brand-50/50 px-4 py-3">
+                <dt className="font-medium text-slate-700">Total to pay back</dt>
+                <dd className="text-right font-display font-bold text-brand-700">{paybackRange(loanPeriod)}</dd>
+              </div>
+              <div className="px-4 py-3 text-xs text-slate-500">
+                The reduced rate applies automatically when the loan is no more than the member's savings.
+              </div>
+            </dl>
+          )}
+          {formError && <Alert tone="error">{formError}</Alert>}
+          {success && <Alert tone="success">{success}</Alert>}
+        </div>
+      </Modal>
+    </>
+  );
 }
 
 export default AddLoan;

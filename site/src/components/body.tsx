@@ -1,106 +1,131 @@
-import MyData from '../hooks/user';
+import { CalendarClock, Coins, Landmark, RefreshCw } from 'lucide-react';
 import TransactionList from './transactions';
 import LoanSection from './loan';
 import DepositSection from './deposit';
 import Rank from './rank';
+import CreditScoreCard from './creditScore';
+import useCreditScore from '../hooks/useCreditScore';
+import { Alert, Badge, Button, Card, Skeleton, StatCard } from './ui';
+import { formatUGX, greeting, toNumber } from '../lib/format';
+import { getStoredUser } from '../lib/user';
+import type { UserDashboardResponse } from '../types';
 
-interface Transaction {
-  id: string;
-  amount: number;
-  transaction_type: string;
-  created: string;
+interface MainBodyProps {
+  userData: UserDashboardResponse | null;
+  isLoading: boolean;
+  error: Error | null;
 }
 
-interface Saver {
-  rank: string;
-  name: string;
-  totalSavings: string;
-  profilePic?: string;
+function OverviewSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Skeleton className="h-56 rounded-2xl lg:col-span-2" />
+        <Skeleton className="h-56 rounded-2xl" />
+      </div>
+      <div className="grid gap-6 sm:grid-cols-3">
+        <Skeleton className="h-32 rounded-2xl" />
+        <Skeleton className="h-32 rounded-2xl" />
+        <Skeleton className="h-32 rounded-2xl" />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Skeleton className="h-96 rounded-2xl lg:col-span-2" />
+        <Skeleton className="h-96 rounded-2xl" />
+      </div>
+    </div>
+  );
 }
 
-interface UserData {
-  data: {
-    total_deposit: number;
-    total_withdraw: number;
-    total_balance: number;
-    total_loan: number;
-    loan_balance: number;
-    total_intrest: number;
-    userDetails: any;
-    transactions: Transaction[];
-    days_left: number;
-    authwithdraw: number;
-    rank: {
-      currentUser: {
-        rank: string;
-        totalSavings: string;
-      };
-      topUsers: Saver[];
-    };
-    topUsers: Saver[];
-  };
-}
-
-interface ErrorType {
-  message: string;
-}
-
-function MainBody() {
-  const { userData, isLoading, error } = MyData() as {
-    userData: UserData | null;
-    isLoading: boolean;
-    error: ErrorType | null;
-  };
-
-  if (isLoading) {
-    return <div>Loading...</div>;
-  }
+function MainBody({ userData, isLoading, error }: MainBodyProps) {
+  const creditScore = useCreditScore();
+  const firstName = getStoredUser().first_name;
 
   if (error) {
-    return <div>Error: {error.message}</div>;
+    return (
+      <Card className="p-6">
+        <Alert tone="error" title="We couldn't load your dashboard">
+          {error.message}
+        </Alert>
+        <Button className="mt-4" variant="outline" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={() => window.location.reload()}>
+          Try again
+        </Button>
+      </Card>
+    );
   }
 
-  const totalBalance = userData?.data?.total_balance || 0;
-    const totalIntrest = userData?.data?.total_intrest || 0;
-  const loanBalance = userData?.data?.loan_balance || 0;
-  const daysLeft = userData?.data?.days_left || 0;
-  // Ensure authwithdraw is a number
-  const authwithdraw = userData?.data?.userDetails?.authwithdraw ?? 0; // Default to 0 if undefined
+  if (isLoading || !userData) {
+    return <OverviewSkeleton />;
+  }
 
-  const transactions = userData?.data?.transactions || [];
-  const myRank = userData?.data?.rank || {
-    currentUser: { rank: '', totalSavings: '' },
-    topUsers: [],
-  };
-
-  const getCurrentDate = () => {
-    const now = new Date();
-    const options: Intl.DateTimeFormatOptions = { month: 'long', day: 'numeric' };
-    return now.toLocaleDateString(undefined, options);
-  };
-
-  const currentDate = getCurrentDate();
+  const data = userData.data;
+  const totalBalance = toNumber(data?.total_balance);
+  const totalIntrest = toNumber(data?.total_intrest);
+  const loanBalance = toNumber(data?.loan_balance);
+  const daysLeft = toNumber(data?.days_left);
+  const savings = data?.savings !== undefined ? toNumber(data.savings) : toNumber(data?.total_deposit) - toNumber(data?.total_withdraw);
+  const transactions = data?.transactions || [];
+  const myRank = data?.rank || { currentUser: { rank: '', totalSavings: '' }, topUsers: [] };
 
   return (
-    <>
-      <div className="projects-section">
-        <div className="projects-section-header">
-          <p>Dashboard</p>
-          <p className="time">{currentDate}</p>
+    <div className="space-y-6">
+      <div>
+        <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+          {greeting()}{firstName ? `, ${firstName}` : ''}
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">Here's an overview of your savings, interest and loans.</p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <DepositSection totalBalance={totalBalance} withdrawWindow={data?.withdraw_window} />
         </div>
-        <Rank myRank={myRank} />
-        <div className="project-boxes jsGridView">
-          <DepositSection
-          totalBalance={totalBalance} 
-          authwithdraw={authwithdraw}
-          totalIntrest={totalIntrest}
-          />
-          <LoanSection loanBalance={loanBalance} daysLeft={daysLeft}
-             totalBalance={totalBalance} />
+        <LoanSection
+          loanBalance={loanBalance}
+          daysLeft={daysLeft}
+          totalBalance={totalBalance}
+          savings={savings}
+          totalLoan={toNumber(data?.total_loan)}
+          loanPayments={data?.loans_paid || []}
+          creditScore={creditScore}
+        />
+      </div>
+
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          label="Interest earned"
+          value={formatUGX(totalIntrest)}
+          icon={<Coins className="h-5 w-5" />}
+          tone="accent"
+          hint="Accumulated on your savings"
+        />
+        <StatCard
+          label="Loan balance"
+          value={formatUGX(loanBalance)}
+          icon={<Landmark className="h-5 w-5" />}
+          tone="peach"
+          badge={
+            loanBalance > 0 ? (
+              <Badge tone={daysLeft <= 7 ? 'rose' : 'amber'} dot>
+                <CalendarClock className="h-3 w-3" />
+                {daysLeft} days left
+              </Badge>
+            ) : (
+              <Badge tone="accent" dot>
+                No active loan
+              </Badge>
+            )
+          }
+        />
+        <CreditScoreCard state={creditScore} />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2">
           <TransactionList transactions={transactions} />
         </div>
+        <Rank myRank={myRank} />
       </div>
-    </>
+    </div>
   );
 }
 

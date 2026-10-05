@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
 import axios from 'axios';
+import { Mail, Phone, Search, Trophy } from 'lucide-react';
+import { Alert, Avatar, Button, DataTable, EmptyState, Modal, type Column } from '../ui';
+import { formatUGX } from '../../lib/format';
+
+type Row = { id?: string | number; amount: number | string; created: string; transaction_type?: string };
 
 const SearchBar: React.FC = () => {
   const [searchInput, setSearchInput] = useState<string>('');
@@ -7,19 +12,25 @@ const SearchBar: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(false);
   const [showModal, setShowModal] = useState<boolean>(false);
 
-  // State for user details and additional data
-  const [userData, setUserData] = useState<any>(null);
+  const [userData, setUserData] = useState<{
+    first_name?: string;
+    last_name?: string;
+    email?: string;
+    phone_number?: string;
+    profile_picture?: string;
+  } | null>(null);
   const [totalDeposit, setTotalDeposit] = useState<string>('');
   const [totalWithdraw, setTotalWithdraw] = useState<string>('');
   const [totalBalance, setTotalBalance] = useState<string>('');
-    const [loanTaken, setTaken] = useState<string>('');
+  const [loanTaken, setTaken] = useState<string>('');
   const [totalInterest, setTotalInterest] = useState<number>(0);
   const [loanBalance, setLoanBalance] = useState<number>(0);
-  const [rank, setRank] = useState<any>(null);
-  const [transactions, setTransactions] = useState<any[]>([]);
-  const [loans, setLoans] = useState<any[]>([]);
+  const [rank, setRank] = useState<{ rank: string } | null>(null);
+  const [transactions, setTransactions] = useState<Row[]>([]);
+  const [loans, setLoans] = useState<Row[]>([]);
 
-  const handleSearch = () => {
+  const handleSearch = (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (searchInput) {
       setError(null);
       setLoading(true);
@@ -29,19 +40,16 @@ const SearchBar: React.FC = () => {
         .post('https://zillioncapital.app/server/search.php', { query: searchInput })
         .then((response) => {
           const data = response.data.data;
-          
-          // Set all relevant state variables
           setUserData(data.userDetails);
           setTotalDeposit(data.total_deposit);
           setTotalWithdraw(data.total_withdraw);
           setTotalBalance(data.total_balance);
-          setTaken(data.total_loan)
+          setTaken(data.total_loan);
           setTotalInterest(data.total_intrest);
           setLoanBalance(data.loan_balance);
           setRank(data.rank.currentUser);
           setTransactions(data.transactions || []);
           setLoans(data.paidLoan || []);
-
           setLoading(false);
           setShowModal(true);
         })
@@ -54,233 +62,96 @@ const SearchBar: React.FC = () => {
     }
   };
 
-  const handleCloseModal = () => {
-    setShowModal(false);
-  };
+  const fullName = userData ? `${userData.first_name ?? ''} ${userData.last_name ?? ''}`.trim() : '';
+
+  const stats = [
+    { label: 'Total balance', value: formatUGX(totalBalance) },
+    { label: 'Total deposits', value: formatUGX(totalDeposit) },
+    { label: 'Withdrawals', value: formatUGX(totalWithdraw) },
+    { label: 'Interest', value: formatUGX(totalInterest) },
+    { label: 'Total loans', value: formatUGX(loanTaken) },
+    { label: 'Loan balance', value: formatUGX(loanBalance) },
+  ];
+
+  const loanColumns: Column<Row>[] = [
+    { key: 'date', header: 'Date', primary: true, render: (r) => <span className="font-medium text-slate-900">{r.created}</span> },
+    { key: 'amount', header: 'Amount', align: 'right', render: (r) => formatUGX(r.amount) },
+  ];
+  const txColumns: Column<Row>[] = [
+    { key: 'date', header: 'Date', primary: true, render: (r) => <span className="font-medium text-slate-900">{r.created}</span> },
+    { key: 'type', header: 'Type', render: (r) => <span className="capitalize">{r.transaction_type}</span> },
+    { key: 'amount', header: 'Amount', align: 'right', render: (r) => formatUGX(r.amount) },
+  ];
 
   return (
-    <div className="search-bar-container" style={{ marginTop: '20px' }}>
-      <div style={{ position: 'relative', display: 'inline-block', width: '100%', maxWidth: '400px' }}>
-        <input
-          type="text"
-          placeholder="Search user"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          style={{
-            width: '100%',
-            padding: '10px 20px 10px 40px',
-            borderRadius: '30px',
-            border: '2px solid #ddd',
-            outline: 'none',
-            fontSize: '18px',
-            transition: 'border-color 0.3s',
-          }}
-          onFocus={(e) => (e.currentTarget.style.borderColor = '#007bff')}
-          onBlur={(e) => (e.currentTarget.style.borderColor = '#ddd')}
-        />
-        <button
-          onClick={handleSearch}
-          style={{
-            position: 'absolute',
-            top: '50%',
-            right: '10px',
-            transform: 'translateY(-50%)',
-            padding: '5px 15px',
-            backgroundColor: '#007bff',
-            color: 'white',
-            border: 'none',
-            borderRadius: '20px',
-            cursor: 'pointer',
-            fontSize: '16px',
-          }}
-        >
-          search
-        </button>
-      </div>
-      {error && <p style={{ color: 'red', marginTop: '10px' }}>{error}</p>}
-      {loading && <p style={{ marginTop: '10px' }}>Loading...</p>}
-
-      {/* Modal Popup */}
-      {showModal && userData && (
-        <div
-          className="modal"
-          style={{
-            position: 'fixed',
-            top: '0',
-            left: '0',
-            width: '100%',
-            height: '100%',
-            backgroundColor: 'rgba(0,0,0,0.5)',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            zIndex: 1000,
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              backgroundColor: 'white',
-              padding: '20px',
-              borderRadius: '10px',
-              maxWidth: '800px',
-              width: '100%',
-              boxShadow: '0px 4px 12px rgba(0, 0, 0, 0.1)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '20px',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-            }}
-          >
-            {/* Top section for profile picture and user info */}
-            <div className="header-section" style={{ display: 'flex', flexDirection: 'row', gap: '20px' }}>
-              {/* Left section for profile picture */}
-              <div
-                className="profile-section"
-                style={{
-                  width: '150px',
-                  height: '150px',
-                  borderRadius: '50%',
-                  overflow: 'hidden',
-                  border: '3px solid #007bff',
-                }}
-              >
-                <img
-                  alt="Profile"
-                  src={
-                    userData.profile_picture
-                      ? `https://zillioncapital.app/server/${userData.profile_picture}`
-                      : 'https://via.placeholder.com/150'
-                  }
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-              </div>
-
-              {/* Right section for user details */}
-              <div className="details-section" style={{ textAlign: 'left' }}>
-                <h3 style={{ marginBottom: '10px', color: '#007bff' }}>
-                  {userData.first_name} {userData.last_name}
-                </h3>
-                <p>
-                  <strong>Email:</strong> {userData.email}
-                </p>
-                <p>
-                  <strong>Phone:</strong> {userData.phone_number}
-                </p>
-              </div>
-            </div>
-
-            {/* Center section for financial data */}
-            <div className="financial-section" style={{ marginTop: '20px', textAlign: 'left' }}>
-              <h4 style={{ marginBottom: '10px' }}>Account Overview</h4>
-              <p>
-                <strong>Total Deposit:</strong> UGX {totalDeposit}
-              </p>
-              <p>
-                <strong>Total Interest:</strong> UGX {totalInterest}
-              </p>
-              <p>
-                <strong>Total Withdrawals:</strong> UGX {totalWithdraw}
-              </p>
-              <p>
-                <strong>Total Balance:</strong> UGX {totalBalance}
-              </p>
-                            <p>
-                <strong>Total Loan:</strong> UGX {loanTaken}
-              </p>
-              <p>
-                <strong>Total Loan Balance:</strong> UGX {loanBalance}
-              </p>
-              <p>
-                <strong>Savings Rank:</strong> {rank ? rank.rank : 'N/A'}
-              </p>
-            </div>
-
-            {/* Loan section */}
-            <div className="loan-section" style={{ marginTop: '20px', textAlign: 'left' }}>
-              <h4 style={{ marginBottom: '10px' }}>Loan Payment Details</h4>
-              {loans && loans.length > 0 ? (
-                <table
-                  style={{
-                    width: '100%',
-                    borderCollapse: 'collapse',
-                    marginBottom: '20px',
-                    border: '1px solid #ddd',
-                  }}
-                >
-                  <thead>
-                    <tr>
-                      <th style={{ border: '1px solid #ddd', padding: '8px' }}>Amount (UGX)</th>
-                      <th style={{ border: '1px solid #ddd', padding: '8px' }}>Date</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {loans.map((loan) => (
-                      <tr key={loan.id}>
-                        <td style={{ border: '1px solid #ddd', padding: '8px' }}>{loan.amount}</td>
-                        <td style={{ border: '1px solid #ddd', padding: '8px' }}>{loan.created}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <p>No loan details available.</p>
-              )}
-            </div>
-
-            {/* Transaction section */}
-            <div className="transaction-section" style={{ marginTop: '20px', textAlign: 'left' }}>
-              <h4 style={{ marginBottom: '10px' }}>Recent Transactions</h4>
-              {transactions && transactions.length > 0 ? (
-                <table
-                  style={{
-                    width: '100%',
-                    borderCollapse: 'collapse',
-                    marginBottom: '20px',
-                    border: '1px solid #ddd',
-                  }}
-                >
-                  <thead>
-                    <tr>
-                      <th style={{ border: '1px solid #ddd', padding: '8px' }}>Amount (UGX)</th>
-                      <th style={{ border: '1px solid #ddd', padding: '8px' }}>Date</th>
-                      <th style={{ border: '1px solid #ddd', padding: '8px' }}>Type</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {transactions.map((transaction) => (
-                      <tr key={transaction.id}>
-                        <td style={{ border: '1px solid #ddd', padding: '8px' }}>{transaction.amount}</td>
-                        <td style={{ border: '1px solid #ddd', padding: '8px' }}>{transaction.created}</td>
-                        <td style={{ border: '1px solid #ddd', padding: '8px' }}>{transaction.transaction_type}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <p>No transactions available.</p>
-              )}
-            </div>
-
-            {/* Close button */}
-            <button
-              onClick={handleCloseModal}
-              style={{
-                padding: '10px 20px',
-                backgroundColor: '#007bff',
-                color: 'white',
-                border: 'none',
-                borderRadius: '5px',
-                cursor: 'pointer',
-                alignSelf: 'flex-end',
-              }}
-            >
-              Close
-            </button>
-          </div>
+    <div>
+      <form onSubmit={handleSearch} className="flex w-full max-w-md gap-2">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search by email or phone number"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="form-input block h-10 w-full rounded-xl border-slate-300 pl-10 text-sm shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
+          />
         </div>
-      )}
+        <Button type="submit" loading={loading}>
+          Search
+        </Button>
+      </form>
+      {error && <Alert tone="error" className="mt-3 max-w-md">{error}</Alert>}
+
+      <Modal open={showModal && !!userData} onClose={() => setShowModal(false)} title="Member profile" size="xl">
+        {userData && (
+          <div className="space-y-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+              <Avatar path={userData.profile_picture} name={fullName} size="xl" />
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-xl font-bold text-slate-900">{fullName}</p>
+                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-500">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Mail className="h-4 w-4" />
+                    {userData.email}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Phone className="h-4 w-4" />
+                    {userData.phone_number}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Trophy className="h-4 w-4" />
+                    Rank {rank ? rank.rank : 'N/A'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {stats.map((s) => (
+                <div key={s.label} className="rounded-xl border border-slate-200 p-4">
+                  <p className="text-xs font-medium text-slate-500">{s.label}</p>
+                  <p className="mt-1 truncate font-display text-base font-bold text-slate-900">{s.value}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div>
+                <h4 className="mb-2 text-sm font-semibold text-slate-900">Loan payments</h4>
+                <div className="overflow-hidden rounded-xl border border-slate-200">
+                  <DataTable columns={loanColumns} rows={loans} empty={<EmptyState title="No loan payments" />} />
+                </div>
+              </div>
+              <div>
+                <h4 className="mb-2 text-sm font-semibold text-slate-900">Recent transactions</h4>
+                <div className="overflow-hidden rounded-xl border border-slate-200">
+                  <DataTable columns={txColumns} rows={transactions} empty={<EmptyState title="No transactions" />} />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

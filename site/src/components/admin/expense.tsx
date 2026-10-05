@@ -1,102 +1,49 @@
 import { useState } from 'react';
+import { Receipt } from 'lucide-react';
+import { Button, CardLinkButton, DataTable, EmptyState, Modal, type Column } from '../ui';
+import { formatDateTime, formatNumber } from '../../lib/format';
+import type { ExpenseRow } from '../../types';
 
-interface Expense {
-  id: string;
-  amount: number;
-  description: string;
-  created_at: string;
-}
+const columns: Column<ExpenseRow>[] = [
+  { key: 'expense', header: 'Expense', primary: true, render: (e) => <span className="font-medium text-slate-900">{e.expense}</span> },
+  { key: 'amount', header: 'Amount', align: 'right', render: (e) => <span className="font-semibold tabular-nums">UGX {formatNumber(e.amount)}</span> },
+  { key: 'description', header: 'Description', render: (e) => <span className="text-slate-500">{e.description || '—'}</span> },
+  { key: 'date', header: 'Date', render: (e) => formatDateTime(e.created_at) },
+];
 
-// Modal Component
-const Modal = ({
-  show,
-  onClose,
-  expenses,
-}: {
-  show: boolean;
-  onClose: () => void;
-  expenses: { id: string; expense: string; amount: string; description: string; created_at: string }[];
-}) => {
-  const [visibleCount, setVisibleCount] = useState(5); // State to control visible rows
-
-  const handleSeeMore = () => {
-    setVisibleCount((prevCount) => prevCount + 5); // Show 5 more expenses
-  };
-
-  if (!show) {
-    return null;
-  }
-
+function Expense({ expensez }: { expensez: ExpenseRow[] }) {
+  const [showModal, setShowModal] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(10);
   const currentYear = new Date().getFullYear();
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-content">
-        <span className="close-modal" onClick={onClose}>
-          X
-        </span>
-        <h2>Expenses for the year {currentYear}</h2>
-        {/* Expense Table */}
-        <div className="table-container">
-          <table className="expense-table">
-            <thead>
-              <tr>
-                <th>Expense</th>
-                <th>Amount (UGX)</th>
-                <th>Description</th>
-                <th>Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {expenses.slice(0, visibleCount).map((expense) => (
-                <tr key={expense.id}>
-                  <td>{expense.expense}</td>
-                  <td>{Number(expense.amount).toLocaleString()}</td>
-                  <td>{expense.description}</td>
-                  <td>{new Date(expense.created_at).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {visibleCount < expenses.length && (
-          <button className="see-more-button" onClick={handleSeeMore}>
-            See More
-          </button>
-        )}
-      </div>
-    </div>
-  );
-};
-
-// Expense Component
-function Expense({
-  expensez,
-}: {
-  expensez: { id: string; expense: string; amount: string; description: string; created_at: string }[];
-}) {
-  const [showModal, setShowModal] = useState(false);
-
-  const handleSeeExpenses = () => {
-    setShowModal(true);
-  };
-
-  const handleCloseModal = () => {
-    setShowModal(false);
-  };
-
-  return (
     <>
-      <div className="button-container-reg">
-        <div className="button-container" style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
-          <button type="submit" onClick={handleSeeExpenses}>
-            See Expenses
-          </button>
-        </div>
-      </div>
+      <CardLinkButton onClick={() => setShowModal(true)}>View expenses</CardLinkButton>
 
-      {/* Modal */}
-      <Modal show={showModal} onClose={handleCloseModal} expenses={expensez} />
+      <Modal
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        title={`Expenses for ${currentYear}`}
+        description={`${expensez.length} recorded expense${expensez.length === 1 ? '' : 's'}`}
+        icon={<Receipt className="h-5 w-5" />}
+        size="xl"
+        footer={
+          visibleCount < expensez.length ? (
+            <Button variant="outline" onClick={() => setVisibleCount((c) => c + 10)}>
+              Show more
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="-mx-5 -my-5 sm:-mx-6">
+          <DataTable
+            columns={columns}
+            rows={expensez.slice(0, visibleCount)}
+            rowKey={(e) => e.id}
+            empty={<EmptyState title="No expenses yet" description="Expenses recorded this year will appear here." />}
+          />
+        </div>
+      </Modal>
     </>
   );
 }

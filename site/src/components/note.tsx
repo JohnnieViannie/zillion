@@ -1,111 +1,85 @@
 import axios from 'axios';
-import MyData from '../hooks/user';
-
-// Define the Note type
-interface Note {
-  id: number;
-  note: string;
-  status: 'read' | 'unread';
-}
-
-// Define the UserData type
-interface UserData {
-  data: {
-    note: Note[];
-  };
-}
+import { BellOff } from 'lucide-react';
+import SlideOver from './layout/SlideOver';
+import EmptyState from './ui/EmptyState';
+import { cn } from '../lib/format';
+import { getStoredUser } from '../lib/user';
+import type { UserNote } from '../types';
 
 type NoteProps = {
   isVisible: boolean;
-  onClose: () => void;  // Updated type for the onClose prop
+  onClose: () => void;
+  notes: UserNote[];
 };
 
-function Note({ isVisible, onClose }: NoteProps) {
-  const { userData } = MyData() as {
-    userData: UserData | null;
-  };
-
-  const noteData: Note[] = userData?.data?.note || [];
-
+function Note({ isVisible, onClose, notes }: NoteProps) {
   const handleNoteClick = async (noteId: number) => {
     try {
-      const storedUserData = localStorage.getItem('userData');
-
-      if (storedUserData) {
-        const parsedUserData = JSON.parse(storedUserData);
-        const userId = parsedUserData.user?.user_id;
-
-        if (userId) {
-          const response = await axios.post('https://zillioncapital.app/server/mark_read.php', {
-            note_id: noteId,
-            user_id: userId,
-          });
-
-          if (response.data.success) {
-            // Handle success case if needed
-          }
-        } else {
-          console.error('User ID is missing');
-        }
+      const userId = getStoredUser().user_id;
+      if (userId) {
+        await axios.post('https://zillioncapital.app/server/mark_read.php', {
+          note_id: noteId,
+          user_id: userId,
+        });
       } else {
-        console.error('No user data found in local storage');
+        console.error('User ID is missing');
       }
     } catch (error) {
       console.error('Error marking note as read:', error);
     }
   };
 
+  const unread = notes.filter((n) => n.status === 'unread').length;
+
   return (
-    <div className={`messages-section ${isVisible ? "show" : ""}`}>
-      <button className="messages-close" onClick={onClose}>  {/* Updated to call onClose */}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="feather feather-x-circle"
-        >
-          <circle cx="12" cy="12" r="10" />
-          <line x1="15" y1="9" x2="9" y2="15" />
-          <line x1="9" y1="9" x2="15" y2="15" />
-        </svg>
-      </button>
-      <div className="projects-section-header">
-        <p>Notifications</p>
-      </div>
-      <div className="messages">
-        {noteData.length > 0 ? (
-          noteData.map((note: Note, index: number) => (
-            <div
-              className={`message-box ${note.status === 'unread' ? 'unread' : ''}`}
-              key={index} 
-              onClick={() => handleNoteClick(note.id)}
-            >
-              <img
-                src="https://images.unsplash.com/photo-1503023345310-bd7c1de61c7d?ixid=MXwxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHw%3D&ixlib=rb-1.2.1&auto=format&fit=crop&w=900&q=60"
-                alt="participant"
-              />
-              <div className="message-content">
-                <div className="message-header">
-                  <div  className="name">Admin</div>
-                </div>
-                <p className="message-line">{note.note}</p>
-                <p className={`message-line time ${note.status === 'unread' ? 'unread' : ''}`}>
-                  {note.status === 'unread' ? 'New' : ''}
-                </p>
-              </div>
-            </div>
-          ))
-        ) : (
-          <p>No notifications available.</p>
-        )}
-      </div>
-    </div>
+    <SlideOver
+      open={isVisible}
+      onClose={onClose}
+      title="Notifications"
+      description={unread > 0 ? `You have ${unread} unread message${unread > 1 ? 's' : ''}` : 'You are all caught up'}
+    >
+      {notes.length > 0 ? (
+        <ul className="divide-y divide-slate-100">
+          {notes.map((note, index) => {
+            const isUnread = note.status === 'unread';
+            return (
+              <li key={note.id ?? index}>
+                <button
+                  type="button"
+                  onClick={() => handleNoteClick(note.id)}
+                  className={cn(
+                    'flex w-full gap-3 px-5 py-4 text-left transition hover:bg-slate-50',
+                    isUnread && 'bg-brand-50/40',
+                  )}
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white p-1.5 ring-1 ring-slate-200">
+                    <img src="/logo.png" alt="" className="h-full w-full object-contain" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-900">Zillion Capital</span>
+                      {isUnread && (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600">
+                          <span className="h-2 w-2 rounded-full bg-brand-600" />
+                          New
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-1 block whitespace-pre-line break-words text-sm text-slate-600">{note.note}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <EmptyState
+          icon={<BellOff className="h-6 w-6" />}
+          title="No notifications"
+          description="Announcements and account updates will show up here."
+        />
+      )}
+    </SlideOver>
   );
 }
 

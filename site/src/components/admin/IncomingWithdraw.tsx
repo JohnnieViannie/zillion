@@ -1,134 +1,117 @@
 import { useState } from 'react';
 import axios from 'axios';
+import { Check, ShieldCheck } from 'lucide-react';
+import PersonCell from './PersonCell';
+import { PageHeader } from '../layout/DashboardLayout';
+import { Alert, Button, Card, CardFooter, DataTable, EmptyState, Modal, type Column } from '../ui';
+import { formatUGX } from '../../lib/format';
 
-// Define the IncomingWithdraw type
-type IncomingWithdraw = {
+type IncomingWithdrawRow = {
   id: number;
   first_name: string;
   last_name: string;
   amount: number;
   phone_number: string;
-  profile_picture?: string; // Optional
+  profile_picture?: string;
 };
 
 type IncomingWithdrawProps = {
-  IncomingWithdraws: IncomingWithdraw[];
+  IncomingWithdraws: IncomingWithdrawRow[];
+  loading?: boolean;
 };
 
-function IncomingWithdraw({ IncomingWithdraws }: IncomingWithdrawProps) {
+function IncomingWithdraw({ IncomingWithdraws, loading }: IncomingWithdrawProps) {
   const [showModal, setShowModal] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(false);
+  const [processing, setProcessing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedWithdraw, setSelectedWithdraw] = useState<number | null>(null); // Track selected withdraw ID
+  const [selectedWithdraw, setSelectedWithdraw] = useState<number | null>(null);
 
   const handleApproveClick = (withdrawId: number) => {
-    setSelectedWithdraw(withdrawId); // Save the withdraw ID to process later
-    setShowModal(true); // Show the confirmation modal
+    setSelectedWithdraw(withdrawId);
+    setError(null);
+    setShowModal(true);
   };
 
   const handleConfirm = async () => {
-    setLoading(true);
-    setError(null); // Reset error state
-
+    setProcessing(true);
+    setError(null);
     try {
-      const response = await axios.post('https://zillioncapital.app/server/approve_withdraw.php', { id: selectedWithdraw }); // API request
-
+      const response = await axios.post('https://zillioncapital.app/server/approve_withdraw.php', { id: selectedWithdraw });
       if (response.data.success === 'yes') {
-        // Remove the approved item from the list
         window.location.reload();
       } else {
         setError('Failed to approve withdrawal: ' + response.data.message);
       }
     } catch (err) {
-      setError('Failed to approve withdraw. Please try again.' + err);
+      setError('Failed to approve withdraw. Please try again. ' + err);
     } finally {
-      setLoading(false);
-      setShowModal(false);
+      setProcessing(false);
     }
   };
 
-  const handleCancel = () => {
-    setShowModal(false); // Close the modal on cancel
-  };
+  const selected = IncomingWithdraws.find((w) => w.id === selectedWithdraw);
+
+  const columns: Column<IncomingWithdrawRow>[] = [
+    {
+      key: 'name',
+      header: 'Member',
+      primary: true,
+      render: (w) => <PersonCell firstName={w.first_name} lastName={w.last_name} picture={w.profile_picture} />,
+    },
+    { key: 'amount', header: 'Amount', align: 'right', render: (w) => <span className="font-semibold text-slate-900">{formatUGX(w.amount)}</span> },
+    { key: 'phone', header: 'Phone number', render: (w) => w.phone_number },
+    {
+      key: 'action',
+      header: '',
+      align: 'right',
+      actions: true,
+      render: (w) => (
+        <Button variant="success" size="sm" onClick={() => handleApproveClick(w.id)} leftIcon={<Check className="h-4 w-4" />}>
+          Approve
+        </Button>
+      ),
+    },
+  ];
 
   return (
     <>
-      <div style ={{marginTop:'20px'}} className="card shadow border-0 mb-7">
-        <div className="card-header">
-          <h1 className="mb-0">Incoming Withdraws</h1>
-        </div>
-        <div className="table-responsive">
-          <table className="table table-hover table-nowrap">
-            <thead className="thead-light">
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Amount</th>
-                <th scope="col">Phone Number</th>
-                <th scope="col">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {IncomingWithdraws.map((withdraw, index) => (
-                <tr key={index}>
-                  <td>
-                    <img
-                      alt="Profile"
-                      src={
-                        withdraw.profile_picture
-                          ? `https://zillioncapital.app/server/${withdraw.profile_picture}`
-                          : '/avatar.png'
-                      }
-                      className="avatar avatar-sm rounded-circle me-2"
-                    />
-                    <a className="text-heading font-semibold" href="#">
-                      {withdraw.first_name} {withdraw.last_name}
-                    </a>
-                  </td>
-                  <td>{withdraw.amount}</td>
-                  <td>{withdraw.phone_number}</td>
-                  <td className="text-end">
-                    <button
-                      className={`btn btn-sm btn-success ${loading && selectedWithdraw === withdraw.id ? 'disabled' : ''}`}
-                      onClick={() => handleApproveClick(withdraw.id)}
-                    >
-                      {loading && selectedWithdraw === withdraw.id ? 'Loading...' : 'Approve'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <PageHeader title="Incoming withdrawals" description="Withdrawal requests from members awaiting approval." />
+      <Card className="overflow-hidden">
+        <DataTable
+          columns={columns}
+          rows={IncomingWithdraws}
+          rowKey={(w) => w.id}
+          loading={loading}
+          empty={<EmptyState title="No pending withdrawals" description="Withdrawal requests will appear here." />}
+        />
+        <CardFooter>
+          <span className="text-sm text-slate-500">Showing {IncomingWithdraws.length} requests</span>
+        </CardFooter>
+      </Card>
 
-        <div className="card-footer border-0 py-5">
-          <span className="text-muted text-sm">Showing {IncomingWithdraws.length} items</span>
-        </div>
-      </div>
-
-      {/* Modal */}
-      {showModal && (
-        <div className="modal-overlay" tabIndex={-1}>
-          <div className="modal-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">Confirmation</h5>
-                <button type="button" className="btn-close" onClick={handleCancel}></button>
-              </div>
-              <div className="modal-body">
-                <p>Do you really want to approve this withdraw request?</p>
-              </div>
-              <div className="modal-footer">
-                <button className="btn btn-secondary" onClick={handleCancel}>Cancel</button>
-                <button className="btn btn-primary" onClick={handleConfirm} disabled={loading}>
-                  {loading ? 'Processing...' : 'Yes, Approve'}
-                </button>
-                {/* Error Message */}
-                {error && <div className="alert alert-danger">{error}</div>}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        size="sm"
+        title="Approve withdrawal?"
+        icon={<ShieldCheck className="h-5 w-5" />}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setShowModal(false)}>
+              Cancel
+            </Button>
+            <Button variant="success" onClick={handleConfirm} loading={processing}>
+              {processing ? 'Processing...' : 'Yes, approve'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-slate-600">
+          Approve the withdrawal of <strong>{selected ? formatUGX(selected.amount) : ''}</strong>
+          {selected ? ` for ${selected.first_name} ${selected.last_name}` : ''}?
+        </p>
+        {error && <Alert tone="error" className="mt-4">{error}</Alert>}
+      </Modal>
     </>
   );
 }

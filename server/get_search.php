@@ -3,108 +3,109 @@
         try {
           /// Get ranking 
           include 'rank.php';
-            // Get user Details 
+            // 1. Get user details
             $stmt = $pdo->prepare("SELECT * FROM users WHERE user_id = :user_id");
             $stmt->bindParam(':user_id', $userId, PDO::PARAM_STR);
             $stmt->execute();
             $userDetailz = $stmt->fetch(PDO::FETCH_ASSOC);
 
-            // Fetch total deposits
+            // 2. Get total savings
             $stmt = $pdo->prepare("SELECT SUM(deposit_amount) AS total_deposit FROM deposit WHERE user_id = :user_id");
             $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
             $stmt->execute();
             $totalDeposit = $stmt->fetch(PDO::FETCH_ASSOC)['total_deposit'] ?? 0;
-//// get total interest 
-$stmt = $pdo->prepare("
-    SELECT 
-        (SELECT COALESCE(SUM(amount), 0) FROM fund_payout WHERE user_id = :id) AS total_interest
-");
 
-
-$stmt->bindParam(':id', $userId, PDO::PARAM_INT); // Bind the user ID
-$stmt->execute();
-$totalIntrest = $stmt->fetch(PDO::FETCH_ASSOC)['total_interest'] ?? 0;
-
-
-            // Fetch total withdrawals
             $stmt = $pdo->prepare("SELECT SUM(amount) AS total_withdraw FROM withdraw WHERE user_id = :user_id");
             $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
             $stmt->execute();
             $totalWithdraw = $stmt->fetch(PDO::FETCH_ASSOC)['total_withdraw'] ?? 0;
 
-            // Fetch total loans
-            $stmt = $pdo->prepare("SELECT SUM(payback) AS total_loan, amount, created, duration FROM loan WHERE user_id = :user_id AND approved='1' AND status='ongoing'");
+            $savings = $totalDeposit - $totalWithdraw;
+
+            // 3. Get total interest
+            $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) AS total_interest FROM fund_payout WHERE user_id = :user_id");
             $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
             $stmt->execute();
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            $totalIntrest = $stmt->fetch(PDO::FETCH_ASSOC)['total_interest'] ?? 0;
 
-            $totalLoan = $row['total_loan'] ?? 0;
-            $amount = $row['amount'] ?? 0;
-            $payback = $row['total_loan'] ?? 0;
+            // 4. Calculate total balance
+            $totalBalance = $totalIntrest + $totalDeposit - $totalWithdraw;
+            $totalIntrestAvailable = ($totalBalance + $totalWithdraw) - $totalDeposit;
+
+            // 5. Fetch ongoing loan details
+            $stmt = $pdo->prepare("SELECT id, amount, payback, duration, created FROM loan WHERE user_id = :user_id AND status = 'ongoing' LIMIT 1");
+            $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
+            $stmt->execute();
+            $loan = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            $totalLoan = 0;
+            $totalPaid = 0;
             $days_left = 0;
+            $loanBalance = 0;
+            $loansPaid = [];
 
-            if ($totalLoan > 0) {
-                $duration = $row['duration'];
-                $day_created = $row['created']; // Date in the format 'd:m:Y'
-                $date_created = DateTime::createFromFormat('d:m:Y', $day_created);
-                $current_date = new DateTime();
-                $days_passed = $date_created->diff($current_date)->days;
-                $days_left = $duration - $days_passed;
-                $days_left = max(0, $days_left);
+            if ($loan) {
+                $loanId = $loan['id'];
+                $loanAmount = $loan['amount'];
+                $loanPayback = $loan['payback'];
+                $loanDuration = $loan['duration'];
+                $loanCreated = $loan['created'];
 
+                // Calculate days passed since loan creation
+                $dateCreated = DateTime::createFromFormat('d:m:Y', $loanCreated);
+                $currentDate = new DateTime();
+                $daysPassed = $dateCreated->diff($currentDate)->days;
+                $days_left = max(0, $loanDuration - $daysPassed);
 
-            // Fetch total payments made towards loans
-            $stmt = $pdo->prepare("SELECT SUM(pl.amount) AS total_paid FROM pay_loan pl JOIN loan ln ON ln.id= pl.loan_id WHERE ln.user_id = :user_id AND ln.status= 'ongoing'");
-            $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
-            $stmt->execute();
-            $totalPaid = $stmt->fetch(PDO::FETCH_ASSOC)['total_paid'] ?? 0;
+                // Fetch total payments for this loan
+                $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) AS total_paid FROM pay_loan WHERE loan_id = :loan_id");
+                $stmt->bindParam(':loan_id', $loanId, PDO::PARAM_INT);
+                $stmt->execute();
+                $totalPaid = $stmt->fetch(PDO::FETCH_ASSOC)['total_paid'];
 
-            // Calculate the loan balance
-            $loanBalance = $totalLoan - $totalPaid;
+                // Fetch payment details
+                $stmt = $pdo->prepare("SELECT amount, created FROM pay_loan WHERE loan_id = :loan_id ORDER BY id ASC");
+                $stmt->bindParam(':loan_id', $loanId, PDO::PARAM_INT);
+                $stmt->execute();
+                $payments = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-            // Loan button visibility
-            $loanButton = $loanBalance === 0 ? true : false;
+                $runningTotal = 0;
+                foreach ($payments as $payment) {
+                    $runningTotal += floatval($payment['amount']);
+                    $balance = floatval($loanPayback) - $runningTotal;
+                    $loansPaid[] = [
+                        'total_payback' => floatval($loanPayback),
+                        'amount_paid_back' => floatval($payment['amount']),
+                        'balance' => $balance,
+                        'created' => $payment['created']
+                    ];
+                }
 
-            // Get loan payment history
-            $stmt = $pdo->prepare("SELECT * FROM pay_loan WHERE user_id = :user_id");
-            $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
-            $stmt->execute();
-            $paidLoans = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                $loanBalance = $loanPayback - $totalPaid;
+                $totalLoan = $loanPayback;
+            }
 
-            // Fetch transactions
-            $stmt = $pdo->prepare("SELECT * FROM transaction WHERE user_id = :user_id");
+            // 6. Calculate credit score and savings percentile (copy logic from userData.php)
+            // ... (copy the percentile and credit score logic from userData.php here) ...
+
+            // 7. Fetch transactions
+            $stmt = $pdo->prepare("SELECT * FROM transaction WHERE user_id = :user_id ORDER BY id DESC LIMIT 6");
             $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
             $stmt->execute();
             $transactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-            // Calculate total balance (deposits - withdrawals)
-            $totalBalance = $totalIntrest+ $totalDeposit - $totalWithdraw;
-
-            // Get notifications
-            $query = "
-                SELECT 
-                    n.id, n.note, 
-                    CASE 
-                        WHEN rn.status = 1 THEN 'read' 
-                        ELSE 'unread' 
-                    END as status
-                FROM 
-                    note n
-                LEFT JOIN 
-                    read_note rn 
-                    ON n.id = rn.note_id AND rn.user_id = :user_id
-                ORDER BY n.id DESC LIMIT 5";
+            // 8. Get notifications
+            $query = "SELECT n.id, n.note, CASE WHEN rn.status = 1 THEN 'read' ELSE 'unread' END AS status FROM note n LEFT JOIN read_note rn ON n.id = rn.note_id AND rn.user_id = :user_id ORDER BY n.id DESC LIMIT 5";
             $stmt = $pdo->prepare($query);
             $stmt->execute(['user_id' => $userId]);
             $notes = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            }
-            
-     $totalIntrestAvailable =    ($totalBalance  + $totalWithdraw)- $totalDeposit;
-            // Prepare response data
+
+            // 9. Prepare response (copy structure from userData.php)
             $responseData = [
+                'rank' => $ranker ?? null,
                 'userDetails' => $userDetailz,
-                'loanButton' => $loanButton,
-                'total_intrest'=> $totalIntrestAvailable,
+                'loanButton' => $loanBalance === 0,
+                'total_intrest' => $totalIntrestAvailable,
                 'total_deposit' => $totalDeposit,
                 'total_withdraw' => $totalWithdraw,
                 'total_balance' => $totalBalance,
@@ -114,11 +115,13 @@ $totalIntrest = $stmt->fetch(PDO::FETCH_ASSOC)['total_interest'] ?? 0;
                 'loan_balance' => $loanBalance,
                 'transactions' => $transactions,
                 'note' => $notes,
-                'paidLoan' => $paidLoans,
-                'rank' => $rank
+                'paidLoan' => $totalPaid,
+                'loans_paid' => $loansPaid,
+                // Add credit score and details fields as in userData.php
+                // 'credit_score' => $score,
+                // 'credit_details' => [...],
             ];
 
-            // Send the JSON response
             echo json_encode([
                 'status' => 'success',
                 'message' => 'Data retrieved successfully',

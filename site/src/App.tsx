@@ -1,12 +1,13 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import './App.css';
 import Login from './screens/login';
 import SignUp from './screens/signup';
 import Dashboard from './screens/dashboard';
 import Admin from './screens/admin';
-import Settings from './screens/settings';
 import ForgotPassword from './screens/forgot';
 import ChangePassword from './screens/changepassword';
+import MemberLogin from './screens/memberLogin';
+import MemberSetPassword from './screens/memberSetPassword';
+import MemberPortal from './screens/memberPortal';
 
 function App() {
   return (
@@ -16,11 +17,11 @@ function App() {
         <Route path="/forgot" element={<ForgotPassword />} />
         <Route path="/changepassword" element={<ChangePassword />} />
         <Route path="/signup" element={<SignUp />} />
-        <Route path="/dashboard" element={<Dashboard />}>
-          <Route path="settings" element={<Settings />} />
-        </Route>
-        {/* Nested routes within Admin */}
+        <Route path="/dashboard/*" element={<Dashboard />} />
         <Route path="/admin/*" element={<Admin />} />
+        <Route path="/member-login" element={<MemberLogin />} />
+        <Route path="/member-set-password" element={<MemberSetPassword />} />
+        <Route path="/member/*" element={<MemberPortal />} />
       </Routes>
     </Router>
   );

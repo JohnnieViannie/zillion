@@ -1,5 +1,6 @@
+import { Briefcase, CalendarRange, Coins, HandCoins, Landmark, Percent, Receipt, Users } from 'lucide-react';
 import Payout from './payout';
-import Expense from './expense'
+import Expense from './expense';
 import Invest from './invest';
 import Savings from './savings';
 import AddDeposit from './addDeposit';
@@ -10,22 +11,28 @@ import AddExpense from './addExpenses';
 import AddUser from './addUser';
 import PayLoan from './payLoan';
 import AdminWithdraw from './Adminwitdraw';
-// Define props type with corrected property names
+import { PageHeader } from '../layout/DashboardLayout';
+import { Badge, Card, Skeleton, StatCard } from '../ui';
+import { formatNumber, formatUGX } from '../../lib/format';
+import type { ExpenseRow } from '../../types';
+
 type HeaderProps = {
+  loading?: boolean;
   totalSavings: number;
   totalUsers: number;
   totalLoans: number;
   totalInterest: number;
   totalExpense: number;
- Expensez: any[];
- totalDepositYear: number;
- totalAllLoans: number;
-  // Updated from totalIntrest to totalInterest
+  Expensez: ExpenseRow[];
+  totalDepositYear: number;
+  totalAllLoans: number;
   totalInvested: number;
-  authwithdraw: boolean; // Add authwithdraw to props
+  pendingLoanRequests?: number;
+  ongoingLoanCount?: number;
 };
 
 function Header({
+  loading,
   totalSavings,
   totalUsers,
   totalLoans,
@@ -34,187 +41,96 @@ function Header({
   totalExpense,
   Expensez,
   totalInvested,
-  authwithdraw,
   totalDepositYear,
+  pendingLoanRequests = 0,
+  ongoingLoanCount = 0,
 }: HeaderProps) {
-  // Format numbers with commas
-  const formatNumber = (number: number): string => {
-    return number.toLocaleString(); 
-  };
- const currentYear = new Date().getFullYear();
- const perIntrest = ((totalInterest/totalDepositYear)*100).toFixed(1);
+  const currentYear = new Date().getFullYear();
+  const perIntrest = totalDepositYear > 0 ? ((totalInterest / totalDepositYear) * 100).toFixed(1) : '0.0';
+
   return (
     <>
-                <header style ={{marginTop:'20px'}}className="bg-surface-primary border-bottom pt-6">
-            <div className="container-fluid">
-                <div className="col-sm-6 col-12 mb-4 mb-sm-0">
-                    <h1 className="h2 mb-0 ls-tight">Admin dashboard</h1>
-                  </div>
-              <div className="mb-npx">
-                  <div className="col-sm-6 col-12 text-sm-end">
-                    <div className="row g-2">
-                      <div className="col-12 col-lg-auto">
-                        <AddUser />
-                      </div>
-                      <div className="col-12 col-lg-auto">
-                        <AddLoan />
-                      </div>
-                                            <div className="col-12 col-lg-auto">
-                        <AddExpense />
-                      </div>
-                      <div className="col-12 col-lg-auto">
-                        <AddDeposit />
-                      </div>
-                                            <div className="col-12 col-lg-auto">
-                        <AddWithdraw />
-                      </div>
-                      <div className="col-12 col-lg-auto">
-                        <PayLoan />
-                      </div>
-                <div className="col-12 col-lg-auto">
-                  <AdminWithdraw />
-                </div>
-                      <div className="col-12 col-lg-auto">
-                        <AddNote />
-                      </div>
-                    </div>
-                  </div>
-              </div>
-            </div>
-          </header>
-<div style={{ marginTop: '20px' }} className="row g-6 mb-6">
-  <div className="col-lg-4 col-md-6 col-12">
-    <Savings 
-      totalSavings={totalSavings}
-      allowWithdraw={authwithdraw} // Corrected property name from allowWitdraw to allowWithdraw
-    />
-  </div>
-      <div className="col-lg-4 col-md-6 col-12">
-    <div className="card shadow border-0">
-      <div className="card-body">
-        <div className="row">
-          <div className="col">
-            <span className="h6 font-semibold text-muted text-sm d-block mb-2">Total deposits {currentYear}</span>
-            <span className="h3 font-bold mb-0">UGX {formatNumber(totalDepositYear)}</span>
-          </div>
-          <div className="col-auto">
-            <div className="icon icon-shape bg-info text-white text-lg rounded-circle">
-              <i className="bi bi-clock-history"></i>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div className="col-lg-4 col-md-6 col-12">
-    <div className="card shadow border-0">
-      <div className="card-body">
-        <div className="row">
-          <div className="col">
-            <span className="h6 font-semibold text-muted text-sm d-block mb-2">Cash invested</span>
-            <span className="h3 font-bold mb-0">UGX {formatNumber(totalInvested)}</span>
-          </div>
-          <div className="col-auto">
-            <div className="icon icon-shape bg-warning text-white text-lg rounded-circle">
-              <i className="bi bi-wallet"></i>
-            </div>
-          </div>
-        </div>
-        <Invest userSavings={totalSavings} />
-      </div>
-    </div>
-  </div>
-  <div className="col-lg-4 col-md-6 col-12">
-    <div className="card shadow border-0">
-      <div className="card-body">
-        <div className="row">
-          <div className="col">
-            <span className="h6 font-semibold text-muted text-sm d-block mb-2">Total users</span>
-            <span className="h3 font-bold mb-0">{formatNumber(totalUsers)}</span>
-          </div>
-          <div className="col-auto">
-            <div className="icon icon-shape bg-primary text-white text-lg rounded-circle">
-              <i className="bi bi-people"></i>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+      <PageHeader title="Admin overview" description="Monitor savings, lending and investments across Zillion Capital." />
 
-  <div className="col-lg-4 col-md-6 col-12">
-    <div className="card shadow border-0">
-      <div className="card-body">
-        <div className="row">
-          <div className="col">
-            <span className="h6 font-semibold text-muted text-sm d-block mb-2">Total ongoing loans</span>
-            <span className="h3 font-bold mb-0">UGX {formatNumber(totalLoans)}</span>
-          </div>
-          <div className="col-auto">
-            <div className="icon icon-shape bg-info text-white text-lg rounded-circle">
-              <i className="bi bi-clock-history"></i>
-            </div>
-          </div>
+      <Card className="mb-6 p-4 sm:p-5">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Quick actions</p>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&>button]:h-11 [&>button]:w-full [&>button]:justify-start sm:[&>button]:h-9 sm:[&>button]:w-auto">
+          <AddUser />
+          <AddDeposit />
+          <AddWithdraw />
+          <AddLoan />
+          <PayLoan />
+          <AddExpense />
+          <AdminWithdraw />
+          <AddNote />
         </div>
-      </div>
-    </div>
-  </div>
-  <div className="col-lg-4 col-md-6 col-12">
-    <div className="card shadow border-0">
-      <div className="card-body">
-        <div className="row">
-          <div className="col">
-            <span className="h6 font-semibold text-muted text-sm d-block mb-2">Total loans before interest</span>
-            <span className="h3 font-bold mb-0">UGX {formatNumber(totalAllLoans)}</span>
-          </div>
-          <div className="col-auto">
-            <div className="icon icon-shape bg-info text-white text-lg rounded-circle">
-              <i className="bi bi-clock-history"></i>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div className="col-lg-4 col-md-6 col-12">
-    <div className="card shadow border-0">
-      <div className="card-body">
-        <div className="row">
-          <div className="col">
-            <span className="h6 font-semibold text-muted text-sm d-block mb-2">Total Interest</span>
-            <span className="h3 font-bold mb-0">UGX {formatNumber(totalInterest)}</span>
-                        <br></br>
-                        <span className="h6 font-semibold text-muted text-sm d-block mb-2">Percentage interest</span>
-            <span className="h3 font-bold mb-0">{perIntrest}%</span>
-          </div>
-                    
-          <br></br>
+      </Card>
 
+      {loading ? (
+        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <Skeleton key={i} className="h-36 rounded-2xl" />
+          ))}
         </div>
-        <Payout totalInterest={totalInterest} />
-      </div>
-    </div>
-  </div>
-  <div className="col-lg-4 col-md-6 col-12">
-    <div className="card shadow border-0">
-      <div className="card-body">
-        <div className="row">
-          <div className="col">
-            <span className="h6 font-semibold text-muted text-sm d-block mb-2">Expenses {currentYear}</span>
-            <span className="h3 font-bold mb-0">UGX {formatNumber(totalExpense)}</span>
-          </div>
-          <div className="col-auto">
-            <div className="icon icon-shape bg-danger text-white text-lg rounded-circle">
-              <i className="bi bi-arrow-down"></i>
-            </div>
-          </div>
+      ) : (
+        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
+          <Savings totalSavings={totalSavings} />
+          <StatCard
+            label={`Total deposits ${currentYear}`}
+            value={formatUGX(totalDepositYear)}
+            icon={<CalendarRange className="h-5 w-5" />}
+            tone="sky"
+          />
+          <StatCard
+            label="Cash invested"
+            value={formatUGX(totalInvested)}
+            icon={<Briefcase className="h-5 w-5" />}
+            tone="amber"
+            footer={<Invest userSavings={totalSavings} />}
+          />
+          <StatCard
+            label="Total users"
+            value={formatNumber(totalUsers)}
+            icon={<Users className="h-5 w-5" />}
+            tone="brand"
+            hint="Registered members"
+          />
+          <StatCard
+            label="Ongoing loans"
+            value={formatUGX(totalLoans)}
+            icon={<HandCoins className="h-5 w-5" />}
+            tone="peach"
+            badge={<Badge tone="peach">{ongoingLoanCount} active</Badge>}
+            hint={pendingLoanRequests > 0 ? `${pendingLoanRequests} pending requests` : undefined}
+          />
+          <StatCard
+            label="Loans before interest"
+            value={formatUGX(totalAllLoans)}
+            icon={<Landmark className="h-5 w-5" />}
+            tone="slate"
+          />
+          <StatCard
+            label="Total interest"
+            value={formatUGX(totalInterest)}
+            icon={<Coins className="h-5 w-5" />}
+            tone="accent"
+            badge={
+              <Badge tone="accent">
+                <Percent className="h-3 w-3" />
+                {perIntrest}% of deposits
+              </Badge>
+            }
+            footer={<Payout totalInterest={totalInterest} />}
+          />
+          <StatCard
+            label={`Expenses ${currentYear}`}
+            value={formatUGX(totalExpense)}
+            icon={<Receipt className="h-5 w-5" />}
+            tone="rose"
+            footer={<Expense expensez={Expensez} />}
+          />
         </div>
-        <Expense expensez={Expensez} />
-      </div>
-    </div>
-  </div>
-</div>
-
+      )}
     </>
   );
 }

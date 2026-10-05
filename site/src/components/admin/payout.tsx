@@ -1,246 +1,272 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import axios from 'axios';
+import { Coins, Percent, Hash } from 'lucide-react';
+import PayoutMembers from './PayoutMembers';
+import { Alert, Button, CardLinkButton, Input, Modal, OptionCard, Stepper } from '../ui';
+import { formatUGX } from '../../lib/format';
+import { SERVER_URL, getStoredUser } from '../../lib/user';
+import { emptyFilters, isExcluded, type ExclusionFilters, type Overrides } from '../../lib/payoutFilters';
+import type { PayoutCandidate } from '../../types';
 
-// Modal Component
-const Modal = ({
+type Step = 'choose' | 'mode' | 'percentage' | 'amount' | 'members' | 'confirm';
+type Kind = 'full' | 'partial';
+
+const stepIndex: Record<Step, number> = { choose: 1, mode: 1, percentage: 1, amount: 1, members: 2, confirm: 3 };
+
+function PayoutModal({
   show,
   amount,
   onClose,
-  onConfirmFullPayment,
-  onSubmitPartialPayment,
+  onSubmit,
   isProcessing,
   error,
 }: {
   show: boolean;
   amount: number;
   onClose: () => void;
-  onConfirmFullPayment: (password: string) => void;
-  onSubmitPartialPayment: (value: number, password: string) => void;
+  onSubmit: (kind: Kind, value: number, password: string, excludedIds: string[]) => void;
   isProcessing: boolean;
   error: string;
-}) => {
-  // Set initial state values with proper types
-  const [step, setStep] = useState<number>(1);
+}) {
+  const [step, setStep] = useState<Step>('choose');
+  const [kind, setKind] = useState<Kind>('full');
   const [partialAmount, setPartialAmount] = useState<number | undefined>(undefined);
   const [password, setPassword] = useState<string>('');
-  const [percentage, setPercentage] = useState<number | undefined>(undefined); // For percentage input
-  const [isPercentageSelected, setIsPercentageSelected] = useState<boolean>(false); // Track user selection
+  const [percentage, setPercentage] = useState<number | undefined>(undefined);
+  const [localError, setLocalError] = useState('');
 
-  const handleNextStep = () => {
-    setStep(2);
+  const [members, setMembers] = useState<PayoutCandidate[]>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersError, setMembersError] = useState('');
+  const [filters, setFilters] = useState<ExclusionFilters>(emptyFilters);
+  const [overrides, setOverrides] = useState<Overrides>({});
+
+  useEffect(() => {
+    if (!show) return;
+    setMembersLoading(true);
+    setMembersError('');
+    axios
+      .get(`${SERVER_URL}/payout_candidates.php`)
+      .then(({ data }) => {
+        if (data.status === 'success') setMembers(data.members ?? []);
+        else setMembersError(data.message || 'Could not load members.');
+      })
+      .catch(() => setMembersError('Network error. Could not load members.'))
+      .finally(() => setMembersLoading(false));
+  }, [show]);
+
+  const close = () => {
+    setStep('choose');
+    setKind('full');
+    setPartialAmount(undefined);
+    setPassword('');
+    setPercentage(undefined);
+    setLocalError('');
+    setFilters(emptyFilters);
+    setOverrides({});
+    onClose();
   };
 
-  const handleFullPaymentStep = () => {
-    setStep(3);
-  };
+  const payoutValue = kind === 'full' ? amount : partialAmount ?? 0;
+  const excludedIds = members.filter((m) => isExcluded(m, filters, overrides)).map((m) => String(m.user_id));
+  const includedCount = members.length - excludedIds.length;
 
-  const handlePartialPaymentSubmit = () => {
-    // Check if partialAmount is defined before comparison
+  const handlePartialContinue = () => {
     if (partialAmount !== undefined && partialAmount > amount) {
-      alert('The amount entered cannot exceed the available interest.');
+      setLocalError('The amount entered cannot exceed the available interest.');
     } else {
-      setStep(4);
+      setLocalError('');
+      setKind('partial');
+      setStep('members');
     }
   };
 
-  const handlePartialPaymentConfirm = () => {
-    if (partialAmount !== undefined) {
-      onSubmitPartialPayment(partialAmount, password); // Send partial payment with password
-    }
-  };
-
-  const handleFullPaymentSubmit = () => {
-    onConfirmFullPayment(password); // Send password for verification
-  };
-
-  // Handle amount calculation based on percentage
   const handlePercentageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputPercentage = Number(e.target.value);
     setPercentage(inputPercentage);
-    setPartialAmount(Math.floor((inputPercentage / 100) * amount)); // Calculate the amount equivalent to the percentage
+    setPartialAmount(Math.floor((inputPercentage / 100) * amount));
   };
 
-  // Handle switching between amount and percentage
-  const handleSelectOption = (option: 'percentage' | 'amount') => {
-    setIsPercentageSelected(option === 'percentage');
-    setPartialAmount(0); // Reset the partial amount
-    setStep(2.5); // Step to choose percentage or amount
-  };
+  const partialInvalid = isProcessing || partialAmount === undefined || partialAmount <= 0;
 
-  if (!show) {
-    return null;
-  }
+  const footer = () => {
+    switch (step) {
+      case 'choose':
+        return (
+          <>
+            <Button variant="outline" onClick={() => setStep('mode')} disabled={isProcessing}>
+              Pay a portion
+            </Button>
+            <Button
+              onClick={() => {
+                setKind('full');
+                setStep('members');
+              }}
+              disabled={isProcessing}
+            >
+              Pay all {formatUGX(amount)}
+            </Button>
+          </>
+        );
+      case 'mode':
+        return (
+          <Button variant="outline" onClick={() => setStep('choose')}>
+            Back
+          </Button>
+        );
+      case 'percentage':
+      case 'amount':
+        return (
+          <>
+            <Button variant="outline" onClick={() => setStep('mode')} disabled={isProcessing}>
+              Back
+            </Button>
+            <Button onClick={handlePartialContinue} disabled={partialInvalid}>
+              Continue
+            </Button>
+          </>
+        );
+      case 'members':
+        return (
+          <>
+            <Button variant="outline" onClick={() => setStep(kind === 'full' ? 'choose' : 'mode')}>
+              Back
+            </Button>
+            <Button onClick={() => setStep('confirm')} disabled={membersLoading || includedCount === 0}>
+              Continue with {includedCount} {includedCount === 1 ? 'member' : 'members'}
+            </Button>
+          </>
+        );
+      case 'confirm':
+        return (
+          <>
+            <Button variant="outline" onClick={() => setStep('members')} disabled={isProcessing}>
+              Back
+            </Button>
+            <Button onClick={() => onSubmit(kind, payoutValue, password, excludedIds)} loading={isProcessing} disabled={!password}>
+              {isProcessing ? 'Processing...' : 'Confirm payout'}
+            </Button>
+          </>
+        );
+    }
+  };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-content">
-        <span className="right" onClick={onClose}>X</span>
-
-        {step === 1 ? (
+    <Modal
+      open={show}
+      onClose={close}
+      size={step === 'members' ? 'lg' : 'md'}
+      title="Pay out interest"
+      description={`Available interest: ${formatUGX(amount)}`}
+      icon={<Coins className="h-5 w-5" />}
+      footer={footer()}
+    >
+      <Stepper steps={['Amount', 'Who gets it', 'Confirm']} current={stepIndex[step]} />
+      <div className="space-y-4">
+        {step === 'choose' && (
+          <p className="text-sm text-slate-600">
+            Do you want to pay out all <strong>{formatUGX(amount)}</strong> of interest, or only a portion?
+          </p>
+        )}
+        {step === 'mode' && (
+          <div className="space-y-3" role="radiogroup">
+            <OptionCard
+              selected={false}
+              onSelect={() => {
+                setPartialAmount(0);
+                setStep('percentage');
+              }}
+              icon={<Percent className="h-5 w-5" />}
+              title="Pay by percentage"
+              description="Enter a percentage of the available interest"
+            />
+            <OptionCard
+              selected={false}
+              onSelect={() => {
+                setPartialAmount(0);
+                setStep('amount');
+              }}
+              icon={<Hash className="h-5 w-5" />}
+              title="Pay by amount"
+              description="Enter an exact amount to pay out"
+            />
+          </div>
+        )}
+        {step === 'percentage' && (
           <>
-            <h3>Do you want to pay all the {amount}?</h3>
-            <div className="modal-buttons">
-              <button 
-                className="left"
-                onClick={handleFullPaymentStep}
-                disabled={isProcessing}
-              >
-                Yes, proceed
-              </button>
-              <button 
-                className="right"
-                onClick={handleNextStep}
-                disabled={isProcessing}
-              >
-                No, add amount
-              </button>
-            </div>
-          </>
-        ) : step === 2 ? (
-          <>
-            <h3>Select how you want to pay out:</h3>
-            <div className="modal-buttons">
-              <button 
-                onClick={() => handleSelectOption('percentage')} 
-                className="left"
-                disabled={isProcessing}
-              >
-                Pay by Percentage
-              </button>
-              <button 
-                onClick={() => handleSelectOption('amount')} 
-                className="right"
-                disabled={isProcessing}
-              >
-                Pay by Amount
-              </button>
-            </div>
-          </>
-        ) : step === 2.5 && isPercentageSelected ? (
-          <>
-            <h3>Enter the percentage of interest to pay out:</h3>
-            <input
+            <Input
+              label="Percentage of interest"
               type="number"
-              value={percentage}
-              onChange={handlePercentageChange}
-              placeholder="Enter percentage"
-              className="modal-input"
               min={0}
               max={100}
+              value={percentage ?? ''}
+              onChange={handlePercentageChange}
+              placeholder="e.g. 50"
+              autoFocus
             />
-            <p>Amount equivalent to {percentage}%: {partialAmount}</p>
-            <div className="modal-buttons">
-              <button 
-                onClick={() => { setStep(2); }} 
-                className="left"
-                disabled={isProcessing}
-              >
-                Back
-              </button>
-              <button 
-                className="right"
-                onClick={handlePartialPaymentSubmit}
-                disabled={isProcessing || partialAmount === undefined || partialAmount <= 0}
-              >
-                Next
-              </button>
-            </div>
-          </>
-        ) : step === 2.5 && !isPercentageSelected ? (
-          <>
-            <h3>Enter the amount you want to pay out (max: {amount}):</h3>
-            <input
-              type="number"
-              value={partialAmount || ''}
-              onChange={(e) => setPartialAmount(Number(e.target.value))}
-              placeholder="Enter amount"
-              className="modal-input"
-              min={0}
-              max={amount}
-            />
-            <div className="modal-buttons">
-              <button 
-                onClick={() => { setStep(2); }} 
-                className="left"
-                disabled={isProcessing}
-              >
-                Back
-              </button>
-              <button 
-                className="right"
-                onClick={handlePartialPaymentSubmit}
-                disabled={isProcessing || partialAmount === undefined || partialAmount <= 0}
-              >
-                Next
-              </button>
-            </div>
-          </>
-        ) : step === 3 ? (
-          <>
-            <h3>Enter your password to confirm full payment:</h3>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter password"
-              className="modal-input"
-            />
-            <div className="modal-buttons">
-              <button 
-                onClick={() => { setStep(1); }} 
-                className="left"
-                disabled={isProcessing}
-              >
-                Back
-              </button>
-              <button 
-                className="right"
-                onClick={handleFullPaymentSubmit}
-                disabled={isProcessing}
-              >
-                {isProcessing ? 'Processing...' : 'Confirm Payment'}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <h3>Enter your password to confirm partial payment of {partialAmount}:</h3>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter password"
-              className="modal-input"
-            />
-            <div className="modal-buttons">
-              <button 
-                onClick={() => { setStep(2); }} 
-                className="left"
-                disabled={isProcessing}
-              >
-                Back
-              </button>
-              <button 
-                className="right"
-                onClick={handlePartialPaymentConfirm}
-                disabled={isProcessing || !password || partialAmount === undefined}
-              >
-                {isProcessing ? 'Processing...' : 'Confirm Payment'}
-              </button>
-            </div>
+            <p className="text-sm text-slate-600">
+              Equivalent amount: <strong>{formatUGX(partialAmount)}</strong>
+            </p>
           </>
         )}
-        {error && <div style={{ color: 'red', marginTop: '10px' }}>{error}</div>}
+        {step === 'amount' && (
+          <Input
+            label={`Amount (max ${formatUGX(amount)})`}
+            type="number"
+            prefix="UGX"
+            min={0}
+            max={amount}
+            value={partialAmount || ''}
+            onChange={(e) => setPartialAmount(Number(e.target.value))}
+            placeholder="0"
+            autoFocus
+          />
+        )}
+        {step === 'members' && (
+          <PayoutMembers
+            members={members}
+            loading={membersLoading}
+            error={membersError}
+            filters={filters}
+            onFiltersChange={setFilters}
+            overrides={overrides}
+            onOverridesChange={setOverrides}
+            amount={payoutValue}
+          />
+        )}
+        {step === 'confirm' && (
+          <>
+            <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
+              {[
+                ['Payout', `${formatUGX(payoutValue)}${kind === 'full' ? ' (all available)' : ''}`],
+                ['Members getting interest', String(includedCount)],
+                ['Members excluded', String(excludedIds.length)],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-3 px-4 py-2.5">
+                  <dt className="text-slate-500">{k}</dt>
+                  <dd className="font-medium text-slate-900">{v}</dd>
+                </div>
+              ))}
+            </dl>
+            <Input
+              label="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password to confirm"
+              autoFocus
+            />
+          </>
+        )}
+        {(localError || error) && <Alert tone="error">{localError || error}</Alert>}
       </div>
-    </div>
+    </Modal>
   );
-};
+}
 
-// Payout Component
 function Payout({ totalInterest }: { totalInterest: number }) {
   const [showModal, setShowModal] = useState(false);
-  const [amount, setAmount] = useState<number>(0); 
-  const [email, setUserEmail] = useState<string>('');
+  const [amount, setAmount] = useState<number>(0);
   const [error, setError] = useState<string>('');
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
 
@@ -248,79 +274,42 @@ function Payout({ totalInterest }: { totalInterest: number }) {
     setAmount(Math.floor(totalInterest));
   }, [totalInterest]);
 
-  useEffect(() => {
-    const storedUserData = localStorage.getItem('userData');
-    if (storedUserData) {
-      const parsedUserData = JSON.parse(storedUserData);
-      setUserEmail(parsedUserData.user.email);
-    }
-  }, []);
-
-  const handlePayInterest = () => {
-    setShowModal(true);
-  };
-
-  const handleCloseModal = () => {
-    setShowModal(false);
-  };
-
-  const handleConfirmFullPayment = (password: string) => {
+  const handleSubmit = (kind: Kind, value: number, password: string, excludedIds: string[]) => {
     setError('');
     setIsProcessing(true);
+    const email = getStoredUser().email ?? '';
+    const request =
+      kind === 'full'
+        ? axios.post(`${SERVER_URL}/fullIntrestPay.php`, { amount, password, email, excluded_ids: excludedIds })
+        : axios.post(`${SERVER_URL}/partIntrestPay.php`, { partialAmount: value, password, email, excluded_ids: excludedIds });
 
-    axios.post('https://zillioncapital.app/server/fullIntrestPay.php', { amount, password, email })
-      .then(response => {
+    request
+      .then((response) => {
         if (response.data.status === 'success') {
           setShowModal(false);
           window.location.reload();
         } else {
           setError(response.data.message || 'Failed to process payment.');
         }
-        
-        setIsProcessing(false);
       })
-      .catch(error => {
-        setError(error.response?.data?.message || 'Failed to process payment. Please check your password and try again.');
-        setIsProcessing(false);
-      });
-  };
-
-  const handlePartialPayment = (partialAmount: number, password: string) => {
-    setError('');
-    setIsProcessing(true);
-
-    axios.post('https://zillioncapital.app/server/partIntrestPay.php', { partialAmount, password, email })
-      .then(response => {
-        if (response.data.status === 'success') {
-          setShowModal(false);
-          window.location.reload();
-        } else {
-          setError(response.data.message || 'Failed to process payment.');
-          
-        }
-        setIsProcessing(false);
+      .catch((err) => {
+        setError(err.response?.data?.message || 'Failed to process payment. Please check your password and try again.');
       })
-      .catch(error => {
-        setError(error.response?.data?.message || 'Failed to process payment. Please check your password and try again.');
-        setIsProcessing(false);
-      });
+      .finally(() => setIsProcessing(false));
   };
 
   return (
-    <div>
-      <button onClick={handlePayInterest} className="btn btn-primary">
-        Pay out Interest
-      </button>
-      <Modal
+    <>
+      <CardLinkButton onClick={() => setShowModal(true)}>Pay out interest</CardLinkButton>
+      <PayoutModal
         show={showModal}
         amount={amount}
-        onClose={handleCloseModal}
-        onConfirmFullPayment={handleConfirmFullPayment}
-        onSubmitPartialPayment={handlePartialPayment}
+        onClose={() => setShowModal(false)}
+        onSubmit={handleSubmit}
         isProcessing={isProcessing}
         error={error}
       />
-    </div>
+    </>
   );
 }
 

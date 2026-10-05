@@ -49,20 +49,40 @@ try {
     }
 
     $userId = $user['user_id'];
- 
+    $stmtGroup = $pdo->prepare("SELECT COUNT(*) as count FROM members WHERE group_id = :user_id");
+    $stmtGroup->bindParam(':user_id', $userId, PDO::PARAM_INT);
+    $stmtGroup->execute();
+    $groupResult = $stmtGroup->fetch(PDO::FETCH_ASSOC);
+    $isGroupLeader = $groupResult['count'] > 0;
+
+    // Prepare deposit insertion with allocated status
+    $allocated = $isGroupLeader ? 0 : ''; // Set allocated to 0 if user is a group leader, else 1
     $date = date('Y-m-d H:i:s');
     // Now insert the deposit into the deposit table
-    $stmt = $pdo->prepare("INSERT INTO deposit (user_id, deposit_amount, date) VALUES (:user_id, :amount, :created)");
+    $stmt = $pdo->prepare("INSERT INTO deposit (user_id, deposit_amount, date, allocated) VALUES (:user_id, :amount, :created, :allocated)");
     $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
     $stmt->bindParam(':amount', $amount, PDO::PARAM_STR);
-$stmt->bindParam(':created', $date, PDO::PARAM_STR);
-
+    $stmt->bindParam(':created', $date, PDO::PARAM_STR);
+    $stmt->bindParam(':allocated', $allocated, PDO::PARAM_INT);
     if ($stmt->execute()) {
         echo json_encode(['status' => 'success', 'message' => 'Deposit successful.']);
        
         $transactionId  = $pdo->lastInsertId();
         $date = date('Y-m-d H:i:s');
         include 'transaction.php';
+        $reference = date('YmdHis') . '_zillion_interest';
+        $data['user_id'] = $userId;
+        $data['type'] = 'Deposit';
+        $data['amount'] = $amount;
+        $data['reference'] = $reference;
+        $data['msisdn'] = '+256 773 173315';
+        $data['currency'] = 'UGX';
+        $relworx_response = [
+            'message' => 'transaction was successful',
+            'internal_reference' => null
+        ];
+
+        include 'off_transaction.php';
         ///check of user has deposit receipt 
         $stmt = $pdo->prepare("SELECT user_id FROM deposit_reciept WHERE user_id = :user_id AND status= '0'");
     $stmt->bindParam(':user_id', $userId, PDO::PARAM_STR);
