@@ -3,7 +3,7 @@ import axios from 'axios';
 import { RefreshCw } from 'lucide-react';
 import { PageHeader } from '../layout/DashboardLayout';
 import { Alert, Badge, Button, Card, DataTable, EmptyState, type Column } from '../ui';
-import { cn, formatDate, formatUGX } from '../../lib/format';
+import { channelLabel, cn, formatUGX, formatWhen, parseServerDate } from '../../lib/format';
 import { SERVER_URL } from '../../lib/user';
 import type { ActivityRow, MemberActivityResponse } from '../../types';
 
@@ -20,7 +20,7 @@ const dateOf = (r: ActivityRow) => r.date ?? r.created ?? r.created_at ?? '';
 const amountOf = (r: ActivityRow) => r.deposit_amount ?? r.amount ?? 0;
 
 const baseColumns: Column<ActivityRow>[] = [
-  { key: 'date', header: 'Date', primary: true, render: (r) => <span className="font-medium text-slate-900">{formatDate(dateOf(r))}</span> },
+  { key: 'date', header: 'Date', primary: true, render: (r) => <span className="font-medium text-slate-900">{formatWhen(dateOf(r))}</span> },
   { key: 'amount', header: 'Amount', align: 'right', render: (r) => <span className="font-semibold tabular-nums">{formatUGX(amountOf(r))}</span> },
 ];
 
@@ -62,7 +62,9 @@ export default function MemberActivity({ memberId }: { memberId: string | number
     load();
   }, [load]);
 
-  const rows = [...(activity?.[tab] ?? [])].sort((a, b) => String(dateOf(b)).localeCompare(String(dateOf(a))));
+  // Dates come in mixed formats (dd:mm:YYYY, YYYY-mm-dd …), so sort by the parsed time, newest first.
+  const timeOf = (r: ActivityRow) => parseServerDate(dateOf(r))?.date.getTime() ?? 0;
+  const rows = [...(activity?.[tab] ?? [])].sort((a, b) => timeOf(b) - timeOf(a));
 
   return (
     <div className="space-y-6">
@@ -96,7 +98,16 @@ export default function MemberActivity({ memberId }: { memberId: string | number
           ))}
         </div>
         <DataTable
-          columns={tab === 'loans' ? loanColumns : baseColumns}
+          columns={
+            tab === 'loans'
+              ? loanColumns
+              : tab === 'deposits'
+                ? [
+                    ...baseColumns,
+                    { key: 'via', header: 'Via', render: (r) => <span className="text-slate-600">{channelLabel(r.channel) ?? '—'}</span> },
+                  ]
+                : baseColumns
+          }
           rows={rows}
           rowKey={(r, i) => String(r.id ?? i)}
           loading={loading}

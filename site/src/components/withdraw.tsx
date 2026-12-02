@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import axios from 'axios';
 import { ArrowUpFromLine, Smartphone } from 'lucide-react';
-import { Alert, Button, Input, Modal, OptionCard, Stepper } from './ui';
+import { Alert, Button, Input, Modal, OptionCard, PaymentResultModal, Stepper, type PaymentResult } from './ui';
+import { formatUGX } from '../lib/format';
+import { payoutFailure, payoutResult } from '../lib/relworx';
 import { getStoredUser } from '../lib/user';
 
 const WithdrawSection: React.FC = () => {
@@ -15,6 +17,7 @@ const WithdrawSection: React.FC = () => {
   const [accountPassword, setAccountPassword] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [successMessage, setSuccessMessage] = useState<string>('');
+  const [payResult, setPayResult] = useState<PaymentResult | null>(null);
 
   const registeredNumber = phoneNumber || 'Not found';
 
@@ -58,6 +61,13 @@ const WithdrawSection: React.FC = () => {
     setSending(true);
     setErrorMessage('');
     setSuccessMessage('');
+    const value = formatUGX(parseFloat(withdrawAmount));
+    const online = withdrawMethod === 'mobile-money';
+    const details: [string, string][] = [['Amount', value]];
+    if (online) details.push(['Sent to', registeredNumber]);
+    if (online) {
+      setPayResult({ state: 'waiting', title: 'Sending through Relworx…', message: `Sending ${value} to ${registeredNumber}.` });
+    }
     try {
       const userId = getStoredUser().user_id;
       if (!userId) {
@@ -75,19 +85,23 @@ const WithdrawSection: React.FC = () => {
         formData.append('accountNumber', accountNumber);
       }
 
-      const response = await axios.post('https://zillioncapital.app/server/withdraw.php', formData);
-      if (response.data.status === 'success') {
-        setSuccessMessage('Withdraw submitted successfully.');
-        window.location.reload();
-      } else {
-        setErrorMessage(response.data.message || 'An error occurred while submitting the withdraw request.');
-      }
+      const response = await axios.post('https://zillioncapital.app/server/withdraw.php', formData, { timeout: 90000 });
+      const result = payoutResult(response.data, {
+        okTitle: online ? 'Withdrawal sent' : 'Withdrawal request submitted',
+        okMessage: online
+          ? `${value} was sent to ${registeredNumber}. You will get a mobile money message shortly.`
+          : `Your request for ${value} was submitted and will be processed by the admin.`,
+        failTitle: 'Withdrawal not completed',
+        details,
+      });
+      setPayResult(result);
+      if (result.state === 'success') setSuccessMessage('Withdraw submitted successfully.');
+      else setErrorMessage(result.message);
     } catch (error) {
-      if (error instanceof Error) {
-        setErrorMessage(error.message || 'An error occurred.');
-      } else {
-        setErrorMessage('An unexpected error occurred.');
-      }
+      const result = payoutFailure(error, 'Withdrawal not completed', details);
+      if (error instanceof Error && !('isAxiosError' in error)) result.message = error.message || result.message;
+      setPayResult(result);
+      setErrorMessage(result.message);
     } finally {
       setSending(false);
     }
@@ -178,6 +192,14 @@ const WithdrawSection: React.FC = () => {
           </div>
         )}
       </Modal>
+      <PaymentResultModal
+        result={payResult}
+        onClose={() => {
+          const done = payResult?.state === 'success';
+          setPayResult(null);
+          if (done) window.location.reload();
+        }}
+      />
     </>
   );
 };

@@ -13,6 +13,7 @@ if ($method == "OPTIONS") {
 
 // Include the database configuration file
 include 'config.php';
+require_once 'channel_lib.php';
 include_once 'withdraw_window.php';
 
 // Enable exceptions for PDO errors
@@ -52,6 +53,25 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($data['id'])) {
         $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
         $stmt->execute();
         $totalIntrest = $stmt->fetch(PDO::FETCH_ASSOC)['total_interest'] ?? 0;
+
+        // Interest credited per year (by the date it was credited), and every payout.
+        $payoutDate = "COALESCE(STR_TO_DATE(created, '%d:%m:%Y'), STR_TO_DATE(created, '%d/%m/%Y'), STR_TO_DATE(LEFT(created, 19), '%Y-%m-%d %H:%i:%s'), STR_TO_DATE(LEFT(created, 10), '%Y-%m-%d'))";
+        $stmt = $pdo->prepare("SELECT amount, created, YEAR($payoutDate) AS year FROM fund_payout WHERE user_id = :user_id ORDER BY $payoutDate DESC, id DESC");
+        $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
+        $stmt->execute();
+        $interestPayouts = [];
+        $interestByYear = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
+            $yr = $p['year'] !== null ? (int) $p['year'] : null;
+            $interestPayouts[] = ['amount' => (float) $p['amount'], 'created' => $p['created'], 'year' => $yr];
+            $key = $yr === null ? 'unknown' : (string) $yr;
+            if (!isset($interestByYear[$key])) {
+                $interestByYear[$key] = ['year' => $yr, 'amount' => 0.0, 'payouts' => 0];
+            }
+            $interestByYear[$key]['amount'] += (float) $p['amount'];
+            $interestByYear[$key]['payouts']++;
+        }
+        $interestByYear = array_values($interestByYear);
 
         // 4. Calculate total balance
         $totalBalance = $totalIntrest + $totalDeposit - $totalWithdraw;
@@ -402,10 +422,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($data['id'])) {
         $explanation[] = sprintf("Savings in %.0fth percentile and %.1f-point trend bonus %s score; reduce UGX %s balance.", $savingsPercentile, $trendBonus, $trendBonus > 0 ? "boost" : "limit", number_format($outstandingBalance));
 
         // 7. Fetch transactions
-        $stmt = $pdo->prepare("SELECT * FROM transaction WHERE user_id = :user_id ORDER BY id DESC LIMIT 6");
-        $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
-        $stmt->execute();
-        $transactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $transactions = zillion_member_transactions($pdo, $userId, 6);
 
         // 8. Get notifications
         $query = "
@@ -431,6 +448,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($data['id'])) {
             'userDetails' => $userDetailz,
             'loanButton' => $loanBalance === 0,
             'total_intrest' => $totalIntrestAvailable,
+            'interest_by_year' => $interestByYear,
+            'interest_payouts' => $interestPayouts,
             'total_deposit' => $totalDeposit,
             'total_withdraw' => $totalWithdraw,
             'total_balance' => $totalBalance,

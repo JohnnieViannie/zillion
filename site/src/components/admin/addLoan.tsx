@@ -1,11 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { CalendarClock, Landmark } from 'lucide-react';
 import { Alert, Button, Input, Modal, OptionCard, PhoneField, Stepper } from '../ui';
 import { formatUGX } from '../../lib/format';
-import { LOAN_PERIODS, formatRate, reducedRate, standardRate } from '../../lib/loanRates';
+import { LOAN_PERIODS, formatRate, getLoanPayback, getLoanRate, isReducedRate, periodLabel } from '../../lib/loanRates';
+import { SERVER_URL } from '../../lib/user';
 
-const rateText = (period: number) => `${formatRate(standardRate(period))} (${formatRate(reducedRate(period))} if within savings)`;
+type SavingsLookup =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'found'; name: string; savings: number }
+  | { kind: 'missing'; message: string };
 
 function AddLoan() {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -16,6 +21,45 @@ function AddLoan() {
   const [isLoading, setLoading] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [lookup, setLookup] = useState<SavingsLookup>({ kind: 'idle' });
+
+  // Look up the member's savings so only the rate that applies is shown
+  // (reduced if the loan is within savings, standard otherwise), same rule as addLoan.php.
+  useEffect(() => {
+    const digits = (phone ?? '').replace(/\D/g, '');
+    if (digits.length < 9) {
+      setLookup({ kind: 'idle' });
+      return;
+    }
+    let cancelled = false;
+    setLookup({ kind: 'loading' });
+    const t = window.setTimeout(async () => {
+      try {
+        const { data } = await axios.post(`${SERVER_URL}/search.php`, { query: phone });
+        if (cancelled) return;
+        if (data?.status === 'success' && data.data?.userDetails) {
+          const d = data.data.userDetails;
+          const name = [d.first_name, d.last_name].filter(Boolean).join(' ') || d.email || 'Member';
+          const savings = Number(data.data.loan_savings ?? (Number(data.data.total_deposit) || 0) - (Number(data.data.total_withdraw) || 0)) || 0;
+          setLookup({ kind: 'found', name, savings });
+        } else {
+          setLookup({ kind: 'missing', message: data?.message || 'No member found for this number.' });
+        }
+      } catch (err) {
+        if (cancelled) return;
+        const message = axios.isAxiosError(err) ? err.response?.data?.message : undefined;
+        setLookup({ kind: 'missing', message: message || 'Could not look up this member.' });
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [phone]);
+
+  const savings = lookup.kind === 'found' ? lookup.savings : 0;
+  const reduced = isReducedRate(loanAmount, savings);
+  const rateText = (period: number) => `${formatRate(getLoanRate(period, loanAmount, savings))}${reduced ? ' (within savings)' : ''}`;
 
   const openModal = () => setIsModalOpen(true);
   const closeModal = () => {
@@ -34,12 +78,7 @@ function AddLoan() {
     setCurrentStep(currentStep - 1);
   };
 
-  const paybackRange = (period: number): string => {
-    if (loanAmount === undefined) return formatUGX(0);
-    const low = Math.round(loanAmount * (1 + reducedRate(period)));
-    const high = Math.round(loanAmount * (1 + standardRate(period)));
-    return `${formatUGX(low)} – ${formatUGX(high)}`;
-  };
+  const paybackRange = (period: number): string => formatUGX(getLoanPayback(period, loanAmount, savings));
 
   const handleSubmit = async () => {
     if (loanAmount === undefined || loanAmount <= 0) {
@@ -103,7 +142,7 @@ function AddLoan() {
               </Button>
             )}
             {currentStep < 3 ? (
-              <Button onClick={nextStep} disabled={currentStep === 1 && (!phone || !loanAmount || loanAmount <= 0)}>
+              <Button onClick={nextStep} disabled={currentStep === 1 && (!phone || !loanAmount || loanAmount <= 0 || lookup.kind !== 'found')}>
                 Continue
               </Button>
             ) : (
@@ -127,12 +166,24 @@ function AddLoan() {
                 value={loanAmount ?? ''}
                 onChange={(e) => setLoanAmount(e.target.value === '' ? undefined : Number(e.target.value))}
               />
-              {loanAmount !== undefined && loanAmount > 0 && (
+              {lookup.kind === 'loading' && <p className="text-xs text-slate-500">Looking up member…</p>}
+              {lookup.kind === 'missing' && <p className="text-xs text-rose-600">{lookup.message}</p>}
+              {lookup.kind === 'found' && (
+                <p className="text-xs text-slate-500">
+                  {lookup.name} · savings {formatUGX(lookup.savings)}
+                </p>
+              )}
+              {lookup.kind === 'found' && loanAmount !== undefined && loanAmount > 0 && (
+                <Alert tone={reduced ? 'success' : 'info'}>
+                  {reduced ? 'Within savings: the reduced rate applies.' : 'More than savings: the standard rate applies.'}
+                </Alert>
+              )}
+              {lookup.kind === 'found' && loanAmount !== undefined && loanAmount > 0 && (
                 <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
                   {LOAN_PERIODS.map((p) => (
                     <li key={p} className="flex flex-wrap justify-between gap-x-3 px-4 py-2.5">
                       <span className="text-slate-600">
-                        {p} days <span className="text-slate-400">· {rateText(p)}</span>
+                        {periodLabel(p)} <span className="text-slate-400">· {rateText(p)}</span>
                       </span>
                       <span className="font-semibold text-slate-900 tabular-nums">{paybackRange(p)}</span>
                     </li>
@@ -149,7 +200,7 @@ function AddLoan() {
                   selected={loanPeriod === p}
                   onSelect={() => setLoanPeriod(p)}
                   icon={<CalendarClock className="h-5 w-5" />}
-                  title={`${p} days`}
+                  title={periodLabel(p)}
                   description={rateText(p)}
                 />
               ))}
@@ -160,7 +211,7 @@ function AddLoan() {
               {[
                 ['Phone', phone ? `+${phone}` : '—'],
                 ['Amount', formatUGX(loanAmount)],
-                ['Loan period', `${loanPeriod} days`],
+                ['Loan period', periodLabel(loanPeriod)],
                 ['Interest rate', rateText(loanPeriod)],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-3 px-4 py-3">
@@ -173,7 +224,9 @@ function AddLoan() {
                 <dd className="text-right font-display font-bold text-brand-700">{paybackRange(loanPeriod)}</dd>
               </div>
               <div className="px-4 py-3 text-xs text-slate-500">
-                The reduced rate applies automatically when the loan is no more than the member's savings.
+                {reduced
+                  ? `Within the member's savings (${formatUGX(savings)}), so the reduced rate applies.`
+                  : `More than the member's savings (${formatUGX(savings)}), so the standard rate applies.`}
               </div>
             </dl>
           )}

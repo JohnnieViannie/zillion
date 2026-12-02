@@ -27,7 +27,7 @@ if (!$internal_reference) {
 
 try {
     // Get transaction status from database using internal_reference
-    $stmt = $pdo->prepare("SELECT status FROM mobile_money_transaction WHERE internal_reference = ?");
+    $stmt = $pdo->prepare("SELECT status, message FROM mobile_money_transaction WHERE internal_reference = ?");
     $stmt->execute([$internal_reference]);
     $transaction = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -39,7 +39,8 @@ try {
 
     echo json_encode([
         'status' => 'success',
-        'transaction_status' => $transaction['status']
+        'transaction_status' => $transaction['status'],
+        'relworx_message' => $transaction['message'] ?? null
     ]);
 
 } catch (Exception $e) {

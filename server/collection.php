@@ -37,7 +37,9 @@ $payload = [
     "description" => $data['description'] ?? "Payment Request"
 ];
 
+require_once __DIR__ . '/relworx_lib.php';
 $ch = curl_init($relworx_url);
+relworx_set_timeouts($ch);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 curl_setopt($ch, CURLOPT_POST, true);
 curl_setopt($ch, CURLOPT_HTTPHEADER, [
@@ -48,6 +50,7 @@ curl_setopt($ch, CURLOPT_HTTPHEADER, [
 curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
 $response = curl_exec($ch);
 $httpcode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+$curl_error = curl_error($ch);
 curl_close($ch);
 
 $relworx_response = $response ? json_decode($response, true) : null;
@@ -91,7 +94,7 @@ if ($httpcode == 200 && $relworx_response && !empty($relworx_response['success']
 } else {
     echo json_encode([
         'status' => 'error',
-        'message' => $relworx_response['message'] ?? 'Failed to contact Relworx API'
+        'message' => relworx_error_message($relworx_response, $curl_error, $response),
     ]);
 }
 exit;

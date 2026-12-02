@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Briefcase, HandCoins, Landmark, Receipt } from 'lucide-react';
 import { Card, CardHeader, EmptyState, Button } from './ui';
-import { cn, formatNumber, capitalize } from '../lib/format';
+import { cn, formatNumber, formatWhen, capitalize, channelLabel } from '../lib/format';
 import type { Transaction } from '../types';
 
 interface TransactionListProps {
@@ -50,8 +50,11 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions }) => {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-slate-900">
                       {capitalize(transaction.type || transaction.transaction_type)}
+                      {channelLabel(transaction.channel) && (
+                        <span className="ml-2 text-xs font-medium text-slate-500">{channelLabel(transaction.channel)}</span>
+                      )}
                     </p>
-                    <p className="truncate text-xs text-slate-500">{transaction.created}</p>
+                    <p className="truncate text-xs text-slate-500">{formatWhen(transaction.created)}</p>
                   </div>
                   <p className={cn('shrink-0 text-sm font-semibold tabular-nums', kind.amount)}>
                     {kind.sign}UGX {formatNumber(transaction.amount)}

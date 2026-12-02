@@ -27,16 +27,38 @@ if (!$userId) {
     exit;
 }
 
-if (!in_array($cycle, ['april', 'october'], true)) {
-    echo json_encode(['status' => 'error', 'message' => 'withdraw_cycle must be april or october']);
+$sets = [];
+$params = [':user_id' => $userId];
+if ($cycle !== null) {
+    if (!in_array($cycle, ['april', 'october'], true)) {
+        echo json_encode(['status' => 'error', 'message' => 'withdraw_cycle must be april or october']);
+        exit;
+    }
+    $sets[] = 'withdraw_cycle = :cycle';
+    $params[':cycle'] = $cycle;
+}
+// Optional profile edits from the admin "Manage member" window.
+foreach (['first_name', 'last_name', 'email', 'phone_number', 'gender'] as $field) {
+    if (array_key_exists($field, $input)) {
+        $value = trim((string) $input[$field]);
+        if ($value === '' && $field !== 'gender') {
+            echo json_encode(['status' => 'error', 'message' => str_replace('_', ' ', $field) . ' cannot be empty']);
+            exit;
+        }
+        $sets[] = "$field = :$field";
+        $params[":$field"] = $value;
+    }
+}
+if (!$sets) {
+    echo json_encode(['status' => 'error', 'message' => 'Nothing to update']);
     exit;
 }
 
 try {
-    $stmt = $pdo->prepare('UPDATE users SET withdraw_cycle = :cycle WHERE user_id = :user_id');
-    $stmt->execute([':cycle' => $cycle, ':user_id' => $userId]);
+    $stmt = $pdo->prepare('UPDATE users SET ' . implode(', ', $sets) . ' WHERE user_id = :user_id');
+    $stmt->execute($params);
 
-    $stmt = $pdo->prepare("SELECT user_id, withdraw_cycle FROM users WHERE user_id = :user_id");
+    $stmt = $pdo->prepare("SELECT user_id, first_name, last_name, email, phone_number, gender, withdraw_cycle FROM users WHERE user_id = :user_id");
     $stmt->execute([':user_id' => $userId]);
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
 

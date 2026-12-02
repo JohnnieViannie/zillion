@@ -4,7 +4,7 @@ import { ArrowDownToLine, Building2, CheckCircle2, Clock, FileUp, Lock, Smartpho
 import WithdrawSection from './withdraw';
 import PaymentHelper from '../paymentHelper';
 import useCountdown, { formatCountdown } from '../hooks/useCountdown';
-import { Alert, Button, FileInput, Input, Modal, OptionCard, Stepper } from './ui';
+import { Alert, Button, FileInput, Input, Modal, OptionCard, PaymentResultModal, Stepper, type PaymentResult } from './ui';
 import { formatUGX } from '../lib/format';
 import { getStoredUser } from '../lib/user';
 import type { WithdrawWindow } from '../types';
@@ -71,6 +71,7 @@ const DepositSection: React.FC<DepositSectionProps> = ({ totalBalance, withdrawW
   const [mobileMoneyAmount, setMobileMoneyAmount] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [payResult, setPayResult] = useState<PaymentResult | null>(null);
 
   const phoneNumber = getStoredUser().phone_number || 'Not found';
 
@@ -125,26 +126,55 @@ const DepositSection: React.FC<DepositSectionProps> = ({ totalBalance, withdrawW
   };
 
   const handleMobileMoney = async () => {
+    const amount = parseFloat(mobileMoneyAmount);
+    if (!amount || amount <= 0) {
+      setError('Enter the amount you want to deposit.');
+      return;
+    }
     setSending(true);
     setError(null);
+    setPayResult({ state: 'waiting', title: 'Contacting Relworx…', message: `Requesting ${formatUGX(amount)} from ${phoneNumber}.` });
     try {
       const userId = getStoredUser().user_id;
       if (!userId) throw new Error('User data not found in local storage.');
-      const amount = parseFloat(mobileMoneyAmount);
-      const result = await PaymentHelper.mobileMoneyDeposit({ user_id: userId, amount: amount as number, category: 'deposit_user' });
+      const result = await PaymentHelper.mobileMoneyDeposit({
+        user_id: userId,
+        amount,
+        category: 'deposit_user',
+        onUpdate: () =>
+          setPayResult({
+            state: 'waiting',
+            title: 'Check your phone',
+            message: `Enter your Mobile Money PIN on ${phoneNumber} to approve ${formatUGX(amount)}. Confirmation waits about a minute`,
+          }),
+      });
+      const details: [string, string][] = [['Amount', formatUGX(amount)], ['Phone', phoneNumber]];
+      if (result.reference) details.push(['Reference', result.reference]);
 
-      if (
-        result.status === 'success' ||
-        (result.status === 'error' && result.message && result.message.includes('Current status: success'))
-      ) {
+      if (result.status === 'success') {
         setSuccessMessage(`Your deposit of ${formatUGX(amount)} was received successfully.`);
+        setPayResult({ state: 'success', title: 'Deposit received', message: `${formatUGX(amount)} has been added to your savings.`, relworxMessage: result.relworxMessage, details });
+      } else if (result.status === 'pending') {
+        setPayResult({ state: 'pending', message: result.message || 'Relworx has not confirmed this payment yet.', relworxMessage: result.relworxMessage, details });
       } else {
         setError(result.message || 'Transaction failed.');
+        setPayResult({ state: 'error', title: 'Deposit not completed', message: result.message || 'Transaction failed.', relworxMessage: result.relworxMessage, details });
       }
-    } catch {
-      setError('An error occurred. Please try again.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'An error occurred. Please try again.';
+      setError(message);
+      setPayResult({ state: 'error', title: 'Deposit not completed', message });
     } finally {
       setSending(false);
+    }
+  };
+
+  const closePayResult = () => {
+    const done = payResult?.state === 'success';
+    setPayResult(null);
+    if (done) {
+      closeModal();
+      window.location.reload();
     }
   };
 
@@ -315,6 +345,7 @@ const DepositSection: React.FC<DepositSectionProps> = ({ totalBalance, withdrawW
           </>
         )}
       </Modal>
+      <PaymentResultModal result={payResult} onClose={closePayResult} />
     </>
   );
 };

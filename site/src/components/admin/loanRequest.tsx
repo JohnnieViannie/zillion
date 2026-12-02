@@ -12,13 +12,16 @@ import {
   DataTable,
   EmptyState,
   Modal,
+  PaymentResultModal,
   ScoreRing,
   Skeleton,
   Textarea,
   scoreLabel,
   type Column,
+  type PaymentResult,
 } from '../ui';
-import { formatNumber } from '../../lib/format';
+import { formatNumber, formatUGX } from '../../lib/format';
+import { payoutFailure, payoutResult } from '../../lib/relworx';
 import type { CreditScoreDetails } from '../../types';
 
 type LoanRequestRow = {
@@ -53,6 +56,7 @@ function LoanRequest({ loanRequests, loading }: LoanRequestProps) {
   const [creditScore, setCreditScore] = useState<number | null>(null);
   const [creditScoreDetails, setCreditScoreDetails] = useState<CreditScoreDetails | null>(null);
   const [creditScoreError, setCreditScoreError] = useState<string | null>(null);
+  const [payResult, setPayResult] = useState<PaymentResult | null>(null);
 
   const handleAcceptClick = (loan: LoanRequestRow) => {
     setSelectedLoan(loan);
@@ -63,19 +67,34 @@ function LoanRequest({ loanRequests, loading }: LoanRequestProps) {
   const handleConfirmClick = async () => {
     if (selectedLoan) {
       setIsLoading(true);
+      const name = `${selectedLoan.first_name ?? ''} ${selectedLoan.last_name ?? ''}`.trim() || 'the member';
+      const value = formatUGX(selectedLoan.loan_amount);
+      const details: [string, string][] = [['Member', name], ['Amount', value], ['Sent to', selectedLoan.phone_number]];
+      setPayResult({ state: 'waiting', title: 'Sending loan through Relworx…', message: `Sending ${value} to ${name} (${selectedLoan.phone_number}).` });
       try {
-        const response = await axios.post('https://zillioncapital.app/server/accept_loan.php', {
-          loanId: selectedLoan.id,
-          status: 'ongoing',
-          updatedDate: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        const response = await axios.post(
+          'https://zillioncapital.app/server/accept_loan.php',
+          {
+            loanId: selectedLoan.id,
+            status: 'ongoing',
+            updatedDate: new Date().toISOString().slice(0, 19).replace('T', ' '),
+          },
+          { timeout: 90000 },
+        );
+        const result = payoutResult(response.data, {
+          okTitle: 'Loan sent',
+          okMessage: `${value} was sent to ${name} and the loan is now ongoing.`,
+          failTitle: 'Loan not sent',
+          details,
         });
-        if (response.data.status === 'success') {
-          setShowModal(false);
-          window.location.reload();
-        }
+        setPayResult(result);
+        if (result.state === 'success') setShowModal(false);
+        else setFormError(result.message);
       } catch (error) {
         console.error('[LoanRequest] Error updating loan status:', error);
-        setFormError('Failed to accept the loan. Please try again.');
+        const result = payoutFailure(error, 'Loan not sent', details);
+        setPayResult(result);
+        setFormError(result.message);
       } finally {
         setIsLoading(false);
       }
@@ -341,6 +360,14 @@ function LoanRequest({ loanRequests, loading }: LoanRequestProps) {
           </div>
         )}
       </Modal>
+      <PaymentResultModal
+        result={payResult}
+        onClose={() => {
+          const done = payResult?.state === 'success';
+          setPayResult(null);
+          if (done) window.location.reload();
+        }}
+      />
     </>
   );
 }

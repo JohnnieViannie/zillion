@@ -99,7 +99,7 @@ try {
     $isGroupLeader = $stmtGroup->fetch(PDO::FETCH_ASSOC)['count'] > 0;
 
     $allocated = $isGroupLeader ? 0 : '';
-    $date = date('Y-m-d');
+    $date = date('Y-m-d H:i:s');
     $status = 'completed';
 
     // Begin transaction for data consistency

@@ -1,7 +1,7 @@
-export const LOAN_PERIODS = [30, 90, 180] as const;
+export const LOAN_PERIODS = [30, 60, 90, 180] as const;
 
-const STANDARD_RATES: Record<number, number> = { 30: 0.04, 90: 0.1, 180: 0.15 };
-const REDUCED_RATES: Record<number, number> = { 30: 0.03, 90: 0.08, 180: 0.12 };
+const STANDARD_RATES: Record<number, number> = { 30: 0.04, 60: 0.07, 90: 0.1, 180: 0.15 };
+const REDUCED_RATES: Record<number, number> = { 30: 0.03, 60: 0.05, 90: 0.08, 180: 0.12 };
 
 /** Must stay in sync with server/loan_rates.php, which is the source of truth for the stored payback. */
 export const isReducedRate = (amount: number | undefined, savings: number) =>
@@ -20,3 +20,12 @@ export function getLoanPayback(period: number, amount: number | undefined, savin
 }
 
 export const formatRate = (rate: number) => `${Math.round(rate * 1000) / 10}%`;
+
+/** 30 -> "1 month", 60 -> "2 months"; other lengths fall back to days. */
+export const periodLabel = (days: number) => {
+  if (days > 0 && days % 30 === 0) {
+    const m = days / 30;
+    return `${m} month${m > 1 ? 's' : ''}`;
+  }
+  return `${days} day${days === 1 ? '' : 's'}`;
+};

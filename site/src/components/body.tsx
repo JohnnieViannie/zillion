@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { CalendarClock, Coins, Landmark, RefreshCw } from 'lucide-react';
 import TransactionList from './transactions';
 import LoanSection from './loan';
@@ -5,6 +6,8 @@ import DepositSection from './deposit';
 import Rank from './rank';
 import CreditScoreCard from './creditScore';
 import useCreditScore from '../hooks/useCreditScore';
+import SlideOver from './layout/SlideOver';
+import { InterestByYear, type MemberProfile } from './admin/search';
 import { Alert, Badge, Button, Card, Skeleton, StatCard } from './ui';
 import { formatUGX, greeting, toNumber } from '../lib/format';
 import { getStoredUser } from '../lib/user';
@@ -39,6 +42,7 @@ function OverviewSkeleton() {
 function MainBody({ userData, isLoading, error }: MainBodyProps) {
   const creditScore = useCreditScore();
   const firstName = getStoredUser().first_name;
+  const [interestOpen, setInterestOpen] = useState(false);
 
   if (error) {
     return (
@@ -65,6 +69,18 @@ function MainBody({ userData, isLoading, error }: MainBodyProps) {
   const savings = data?.savings !== undefined ? toNumber(data.savings) : toNumber(data?.total_deposit) - toNumber(data?.total_withdraw);
   const transactions = data?.transactions || [];
   const myRank = data?.rank || { currentUser: { rank: '', totalSavings: '' }, topUsers: [] };
+  const interestProfile: MemberProfile = {
+    user_id: 0,
+    userDetails: {},
+    total_deposit: data?.total_deposit ?? 0,
+    total_withdraw: data?.total_withdraw ?? 0,
+    total_balance: totalBalance,
+    total_intrest: totalIntrest,
+    total_loan: data?.total_loan ?? 0,
+    loan_balance: loanBalance,
+    interest_by_year: data?.interest_by_year ?? [],
+    interest_payouts: data?.interest_payouts ?? [],
+  };
 
   return (
     <div className="space-y-6">
@@ -96,7 +112,8 @@ function MainBody({ userData, isLoading, error }: MainBodyProps) {
           value={formatUGX(totalIntrest)}
           icon={<Coins className="h-5 w-5" />}
           tone="accent"
-          hint="Accumulated on your savings"
+          hint="View by year"
+          onClick={() => setInterestOpen(true)}
         />
         <StatCard
           label="Loan balance"
@@ -125,6 +142,17 @@ function MainBody({ userData, isLoading, error }: MainBodyProps) {
         </div>
         <Rank myRank={myRank} />
       </div>
+
+      <SlideOver
+        open={interestOpen}
+        onClose={() => setInterestOpen(false)}
+        title="Interest earned"
+        description="Each credit, grouped by the year it was paid to you."
+      >
+        <div className="p-5">
+          <InterestByYear profile={interestProfile} />
+        </div>
+      </SlideOver>
     </div>
   );
 }

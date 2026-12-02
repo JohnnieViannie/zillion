@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import axios from 'axios';
-import { Vault } from 'lucide-react';
-import { Alert, Button, Input, Modal, PhoneField } from '../ui';
+import { HandCoins, Smartphone, Vault } from 'lucide-react';
+import { Alert, Button, Input, Modal, OptionCard, PaymentResultModal, PhoneField, type PaymentResult } from '../ui';
+import { formatUGX } from '../../lib/format';
+import { payoutFailure, payoutResult } from '../../lib/relworx';
 
 function AdminWithdraw() {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -11,6 +13,8 @@ function AdminWithdraw() {
   const [formError, setFormError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [method, setMethod] = useState<'online' | 'offline'>('online');
+  const [payResult, setPayResult] = useState<PaymentResult | null>(null);
 
   const openModal = () => setIsModalOpen(true);
   const closeModal = () => {
@@ -20,6 +24,7 @@ function AdminWithdraw() {
     setPassword('');
     setMobileMoneyNumber('');
     setamount('');
+    setMethod('online');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -31,21 +36,39 @@ function AdminWithdraw() {
       return;
     }
 
+    const value = formatUGX(parseFloat(amount));
+    const online = method === 'online';
+    const details: [string, string][] = [
+      ['Type', online ? 'Online (mobile money)' : 'Offline (cash)'],
+      ['Amount', value],
+      [online ? 'Sent to' : 'Admin phone', mobileMoneyNumber],
+    ];
+    const failTitle = online ? 'Withdrawal not sent' : 'Withdrawal not recorded';
     try {
       setIsLoading(true);
-      const response = await axios.post('https://zillioncapital.app/server/admin_withdraw.php', {
-        password,
-        mobileMoneyNumber,
-        amount,
+      setPayResult({
+        state: 'waiting',
+        title: online ? 'Sending through Relworx…' : 'Recording…',
+        message: online ? `Sending ${value} to ${mobileMoneyNumber}.` : `Recording an offline withdrawal of ${value}.`,
       });
-      if (response.data.status === 'success') {
-        setSuccess('Withdraw successful!');
-        setTimeout(() => window.location.reload(), 1200);
-      } else {
-        setFormError(response.data.message || 'Failed to make the withdraw. Please try again.');
-      }
+      const response = await axios.post(
+        'https://zillioncapital.app/server/admin_withdraw.php',
+        { password, mobileMoneyNumber, amount, method },
+        { timeout: 90000 },
+      );
+      const result = payoutResult(response.data, {
+        okTitle: online ? 'Withdrawal sent' : 'Offline withdrawal recorded',
+        okMessage: online ? `${value} was sent to ${mobileMoneyNumber}.` : `${value} was recorded. No money was sent.`,
+        failTitle,
+        details,
+      });
+      setPayResult(result);
+      if (result.state === 'success') setSuccess(response.data.message || 'Withdraw successful!');
+      else setFormError(result.message);
     } catch (error) {
-      setFormError('An error occurred. Please try again.');
+      const result = payoutFailure(error, failTitle, details);
+      setPayResult(result);
+      setFormError(result.message);
       console.error(error);
     } finally {
       setIsLoading(false);
@@ -62,13 +85,29 @@ function AdminWithdraw() {
         open={isModalOpen}
         onClose={closeModal}
         title="Admin withdrawal"
-        description="Withdraw company funds to a mobile money number"
+        description="Withdraw company funds online (mobile money) or record cash taken offline"
         icon={<Vault className="h-5 w-5" />}
         size="sm"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2" role="radiogroup">
+            <OptionCard
+              selected={method === 'online'}
+              onSelect={() => setMethod('online')}
+              icon={<Smartphone className="h-5 w-5" />}
+              title="Online"
+              description="Money is sent to the mobile money number below."
+            />
+            <OptionCard
+              selected={method === 'offline'}
+              onSelect={() => setMethod('offline')}
+              icon={<HandCoins className="h-5 w-5" />}
+              title="Offline"
+              description="Cash already taken. Nothing is sent; the withdrawal is only recorded."
+            />
+          </div>
           <PhoneField
-            label="Mobile money number"
+            label={method === 'online' ? 'Mobile money number' : 'Admin phone number'}
             value={mobileMoneyNumber}
             onChange={setMobileMoneyNumber}
             name="mobileMoneyNumber"
@@ -91,11 +130,19 @@ function AdminWithdraw() {
               Cancel
             </Button>
             <Button type="submit" loading={isLoading}>
-              {isLoading ? 'Processing...' : 'Withdraw'}
+              {isLoading ? 'Processing...' : method === 'online' ? 'Send withdrawal' : 'Record offline withdrawal'}
             </Button>
           </div>
         </form>
       </Modal>
+      <PaymentResultModal
+        result={payResult}
+        onClose={() => {
+          const done = payResult?.state === 'success';
+          setPayResult(null);
+          if (done) window.location.reload();
+        }}
+      />
     </>
   );
 }

@@ -10,6 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 include 'config.php';
+require_once 'channel_lib.php';
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 $data = json_decode(file_get_contents('php://input'), true);
@@ -43,7 +44,7 @@ try {
     $stmt2 = $pdo->prepare('SELECT * FROM deposit WHERE user_id = :user_id');
     $stmt2->bindParam(':user_id', $group_id, PDO::PARAM_INT);
     $stmt2->execute();
-    $deposits = $stmt2->fetchAll(PDO::FETCH_ASSOC);
+    $deposits = zillion_tag_deposits($stmt2->fetchAll(PDO::FETCH_ASSOC));
 
     // Withdrawals
     $stmt2 = $pdo->prepare('SELECT * FROM withdraw WHERE user_id = :user_id');

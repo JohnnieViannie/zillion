@@ -1,7 +1,5 @@
 <?php
-// Shared helper: resolves a member's withdrawal cycle and whether its window is open.
-// Times are stored in the server timezone set in config.php (Africa/Nairobi).
-
+// Shared helper
 function getWithdrawWindow(PDO $pdo, $userId)
 {
     $stmt = $pdo->prepare("SELECT withdraw_cycle FROM users WHERE user_id = :user_id");
@@ -12,16 +10,16 @@ function getWithdrawWindow(PDO $pdo, $userId)
     $stmt->execute([':cycle' => $cycle]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: ['opens_at' => null, 'closes_at' => null];
 
-    $now = time();
-    $opens = $row['opens_at'] ? strtotime($row['opens_at']) : null;
-    $closes = $row['closes_at'] ? strtotime($row['closes_at']) : null;
-    $isOpen = $opens !== null && $now >= $opens && ($closes === null || $now < $closes);
+    // Check the toggle file instead of dates!
+    $toggleFile = __DIR__ . '/withdraw_toggles.json';
+    $toggles = file_exists($toggleFile) ? json_decode(file_get_contents($toggleFile), true) : [];
+    $isOpen = !empty($toggles[$cycle]);
 
     return [
         'cycle' => $cycle,
-        'opens_at' => $opens ? date('c', $opens) : null,
-        'closes_at' => $closes ? date('c', $closes) : null,
+        'opens_at' => $row['opens_at'] ? date('c', strtotime($row['opens_at'])) : null,
+        'closes_at' => $row['closes_at'] ? date('c', strtotime($row['closes_at'])) : null,
         'is_open' => $isOpen,
-        'server_now' => date('c', $now),
+        'server_now' => date('c'),
     ];
 }

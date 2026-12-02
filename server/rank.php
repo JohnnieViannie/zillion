@@ -12,12 +12,13 @@ include'config.php';
         COALESCE(f.total_interest, 0) + (COALESCE(d.total_deposit, 0) - COALESCE(w.total_withdraw, 0)) AS total_savings
       FROM users 
       LEFT JOIN (SELECT user_id, SUM(deposit_amount) AS total_deposit FROM deposit GROUP BY user_id) d ON users.user_id = d.user_id 
-      LEFT JOIN (SELECT user_id, SUM(amount) AS total_withdraw FROM withdraw GROUP BY user_id) w ON users.user_id = w.user_id 
+      LEFT JOIN (SELECT user_id, SUM(amount) AS total_withdraw FROM withdraw WHERE status <> 'pending' GROUP BY user_id) w ON users.user_id = w.user_id 
       LEFT JOIN (SELECT user_id, SUM(amount) AS total_interest FROM fund_payout GROUP BY user_id) f ON users.user_id = f.user_id 
+      WHERE users.deleted_at IS NULL
     )
     SELECT 
       *, 
-      RANK() OVER (ORDER BY total_savings DESC) AS rank 
+      RANK() OVER (ORDER BY total_savings DESC) AS user_rank 
     FROM user_savings 
     ORDER BY total_savings DESC, user_id ASC;";
 
@@ -30,7 +31,7 @@ include'config.php';
     foreach ($usersRank as $user) {
         if ((int)$user['user_id'] === (int)$userId) { 
             $currentUser = [
-                'rank' => $user['rank'],
+                'rank' => $user['user_rank'],
                 'totalSavings' => number_format($user['total_savings'], 2)
             ];
             break;
@@ -41,7 +42,7 @@ include'config.php';
     $topUsers = [];
     foreach (array_slice($usersRank, 0, 5) as $user) {
         $topUsers[] = [
-            'rank' => $user['rank'],
+            'rank' => $user['user_rank'],
             'name' => $user['first_name'] . ' ' . $user['last_name'],
             'totalSavings' => number_format($user['total_savings'], 2)
         ];

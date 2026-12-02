@@ -103,7 +103,9 @@ try {
         'amount' => (float)$amount,
         'description' => $description
     ]);
+    require_once __DIR__ . '/relworx_lib.php';
     $ch = curl_init('https://payments.relworx.com/api/mobile-money/send-payment');
+    relworx_set_timeouts($ch);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_HTTPHEADER, [
@@ -120,7 +122,7 @@ try {
     if ($curl_error || !$payment_result || !isset($payment_result['success']) || !$payment_result['success']) {
         echo json_encode([
             'status' => 'error',
-            'message' => 'Payment API failed or returned unsuccessful response',
+            'message' => relworx_error_message($payment_result, $curl_error, $api_response),
             'payment_response' => $payment_result,
             'payment_error' => $curl_error
         ]);
@@ -144,7 +146,7 @@ try {
     $stmt->bindParam(':allocated', $allocated, PDO::PARAM_STR);
 
     if ($stmt->execute()) {
-        echo json_encode(['status' => 'success', 'message' => 'Withdraw successful.']);
+        echo json_encode(['status' => 'success', 'message' => 'Withdraw successful.', 'relworx_message' => relworx_success_message($payment_result), 'reference' => $reference]);
         $transactionId  = $pdo->lastInsertId();
         // Prepare data for off_transaction.php
         $data['user_id'] = $userId;

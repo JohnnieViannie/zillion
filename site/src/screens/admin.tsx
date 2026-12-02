@@ -20,7 +20,7 @@ import type { NavSection } from '../components/layout/Sidebar';
 import Header from '../components/admin/header';
 import LoanRequest from '../components/admin/loanRequest';
 import OngoingLoan from '../components/admin/ongoingLoan';
-import UsersTable from '../components/admin/users';
+import UsersTable, { MemberDetail } from '../components/admin/users';
 import Investments from '../components/admin/Investments';
 import IncomingDeposit from '../components/admin/IncomingDeposit';
 import IncomingWithdraw from '../components/admin/IncomingWithdraw';
@@ -29,7 +29,10 @@ import AdminGroups from '../components/admin/groups';
 import AdminGroupDetail from '../components/admin/groupDetail';
 import WithdrawSchedule from '../components/admin/withdrawSchedule';
 import { getStoredUser } from '../lib/user';
+import { cycleLabel } from '../lib/withdrawSchedule';
+import { cn } from '../lib/format';
 import type {
+  AdminStats,
   AdminUser,
   ExpenseRow,
   IncomingDepositRow,
@@ -38,9 +41,11 @@ import type {
   InvestmentRow,
   LoanRequestRow,
   OngoingLoanRow,
+  WithdrawCycle,
 } from '../types';
 
 interface ServerData {
+  stats?: AdminStats;
   total_deposit?: number;
   totalUsers?: number;
   loan_balance?: number;
@@ -60,6 +65,7 @@ interface ServerData {
 }
 
 interface AdminState {
+  stats: AdminStats | null;
   totalSavings: number;
   totalUsers: number;
   totalLoans: number;
@@ -80,7 +86,10 @@ interface AdminState {
 
 function Admin() {
   const [loading, setLoading] = useState(true);
+  const [cycle, setCycle] = useState<'all' | WithdrawCycle>('all');
+  const [error, setError] = useState('');
   const [data, setData] = useState<AdminState>({
+    stats: null,
     totalSavings: 0,
     totalUsers: 0,
     totalLoans: 0,
@@ -106,11 +115,18 @@ function Admin() {
   }, []);
 
   useEffect(() => {
+    setLoading(true);
+    setError('');
     axios
-      .post('https://zillioncapital.app/server/adminData.php', { id: 1 })
+      .post('https://zillioncapital.app/server/adminData.php', { id: 1, cycle: cycle === 'all' ? null : cycle })
       .then((response) => {
+        if (response.data?.status !== 'success') {
+          setError(response.data?.message || 'Could not load the admin figures.');
+          return;
+        }
         const serverData: ServerData = response.data.data || {};
         setData({
+          stats: serverData.stats ?? null,
           totalSavings: Number(serverData.total_deposit) || 0,
           totalUsers: Number(serverData.totalUsers) || 0,
           totalLoans: Number(serverData.loan_balance) || 0,
@@ -129,11 +145,31 @@ function Admin() {
           IncomingWithdrawz: serverData.IncomingWithdraw || [],
         });
       })
-      .catch((error) => {
-        console.error('There was an error fetching the data!', error);
+      .catch((err) => {
+        console.error('There was an error fetching the data!', err);
+        setError(axios.isAxiosError(err) && err.response?.data?.message ? err.response.data.message : 'Could not load the admin figures.');
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [cycle]);
+
+  const cycleSwitch = (
+    <div className="inline-flex rounded-xl bg-slate-100 p-1" role="group" aria-label="Books">
+      {(['all', 'october', 'april'] as const).map((c) => (
+        <button
+          key={c}
+          type="button"
+          onClick={() => setCycle(c)}
+          aria-pressed={cycle === c}
+          className={cn(
+            'rounded-lg px-3 py-1.5 text-sm font-medium transition',
+            cycle === c ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800',
+          )}
+        >
+          {c === 'all' ? 'All books' : `${cycleLabel(c)} books`}
+        </button>
+      ))}
+    </div>
+  );
 
   const sections: NavSection[] = [
     { items: [{ label: 'Overview', to: '/admin', icon: LayoutDashboard, end: true }] },
@@ -172,6 +208,9 @@ function Admin() {
           element={
             <Header
               loading={loading}
+              error={error}
+              stats={data.stats}
+              cycleSwitch={cycleSwitch}
               totalSavings={data.totalSavings}
               totalUsers={data.totalUsers}
               totalLoans={data.totalLoans}
@@ -191,7 +230,8 @@ function Admin() {
         <Route path="incoming-withdraws" element={<IncomingWithdraw IncomingWithdraws={data.IncomingWithdrawz} loading={loading} />} />
         <Route path="investments" element={<Investments Investment={data.Investment} InvestData={data.InvestData} loading={loading} />} />
         <Route path="ongoing-loans" element={<OngoingLoan ongoingLoan={data.ongoingLoan} loading={loading} />} />
-        <Route path="users" element={<UsersTable userTable={data.userTable} loading={loading} />} />
+        <Route path="users" element={<UsersTable userTable={data.userTable} loading={loading} stats={data.stats} />} />
+        <Route path="users/:userId" element={<MemberDetail userTable={data.userTable} loading={loading} />} />
         <Route path="transactions" element={<AllTransactionList />} />
         <Route path="withdraw-schedule" element={<WithdrawSchedule />} />
         <Route path="groups" element={<AdminGroups />} />

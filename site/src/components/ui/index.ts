@@ -14,3 +14,4 @@ export { default as Avatar } from './Avatar';
 export { default as ScoreRing } from './ScoreRing';
 export { scoreColor, scoreLabel } from './score';
 export type { Tone } from './tones';
+export { default as PaymentResultModal, type PaymentResult } from './PaymentResultModal';

@@ -127,7 +127,9 @@ try {
             'amount' => (float)$withdrawAmount,
             'description' => $description
         ]);
+        require_once __DIR__ . '/relworx_lib.php';
         $ch = curl_init('https://payments.relworx.com/api/mobile-money/send-payment');
+        relworx_set_timeouts($ch);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_HTTPHEADER, [
@@ -143,7 +145,7 @@ try {
         if ($curl_error || !$payment_result || !isset($payment_result['success']) || !$payment_result['success']) {
             echo json_encode([
                 'status' => 'error',
-                'message' => 'Payment API failed or returned unsuccessful response',
+                'message' => relworx_error_message($payment_result, $curl_error, $api_response),
                 'payment_response' => $payment_result,
                 'payment_error' => $curl_error
             ]);
@@ -151,7 +153,7 @@ try {
         }
         // Insert the withdrawal record as completed
         $status = 'completed';
-        $date = date('Y-m-d');
+        $date = date('Y-m-d H:i:s');
         $stmtGroup = $pdo->prepare("SELECT COUNT(*) as count FROM members WHERE group_id = :user_id");
         $stmtGroup->bindParam(':user_id', $userId, PDO::PARAM_INT);
         $stmtGroup->execute();
@@ -174,6 +176,8 @@ try {
             echo json_encode([
                 'status' => 'success',
                 'message' => 'Withdraw submitted and processed successfully.',
+                'relworx_message' => relworx_success_message($payment_result),
+                'reference' => $reference,
                 'payment_response' => $payment_result
             ]);
         } else {
@@ -189,7 +193,7 @@ try {
         // For other methods (e.g., bank), keep existing logic
         $amount = $withdrawAmount;
         $status = 'pending';
-        $date = date('Y-m-d');
+        $date = date('Y-m-d H:i:s');
         $stmtGroup = $pdo->prepare("SELECT COUNT(*) as count FROM members WHERE group_id = :user_id");
         $stmtGroup->bindParam(':user_id', $userId, PDO::PARAM_INT);
         $stmtGroup->execute();

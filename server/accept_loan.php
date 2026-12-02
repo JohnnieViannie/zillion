@@ -84,7 +84,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                 'description' => $description
             ]);
 
+            require_once __DIR__ . '/relworx_lib.php';
             $ch = curl_init('https://payments.relworx.com/api/mobile-money/send-payment');
+            relworx_set_timeouts($ch);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($ch, CURLOPT_POST, true);
             curl_setopt($ch, CURLOPT_HTTPHEADER, [
@@ -102,7 +104,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             if ($curl_error || !$payment_result || !isset($payment_result['success']) || !$payment_result['success']) {
                 echo json_encode([
                     'status' => 'error',
-                    'message' => 'Payment API failed or returned unsuccessful response',
+                    'message' => relworx_error_message($payment_result, $curl_error, $api_response),
                     'payment_response' => $payment_result,
                     'payment_error' => $curl_error
                 ]);
@@ -131,6 +133,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                     echo json_encode([
                         'status' => 'success',
                         'message' => 'Payment sent to '.$userPhone.', loan status updated, and transaction logged successfully',
+                        'relworx_message' => relworx_success_message($payment_result),
+                        'reference' => $reference,
                         'payment_response' => $payment_result
                     ]);
 

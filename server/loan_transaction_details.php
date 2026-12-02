@@ -12,6 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 // Include the database configuration file
 include 'config.php';
+require_once 'channel_lib.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Get the user_id from the request
@@ -27,10 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ];
 
             // Fetch user's transactions
-            $stmt = $pdo->prepare("SELECT * FROM transaction WHERE user_id = :user_id");
-            $stmt->bindParam(':user_id', $user_id, PDO::PARAM_INT);
-            $stmt->execute();
-            $response['transactions'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $response['transactions'] = zillion_member_transactions($pdo, $user_id);
 
             // Fetch user's loan details
             $stmt = $pdo->prepare("SELECT * FROM pay_loan WHERE user_id = :user_id");

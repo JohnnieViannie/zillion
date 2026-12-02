@@ -4,10 +4,10 @@ import { CalendarClock, CheckCircle2, HandCoins, History, Landmark } from 'lucid
 import PaymentHelper from '../paymentHelper';
 import { CreditScoreBreakdown } from './creditScore';
 import type { CreditScoreState } from '../hooks/useCreditScore';
-import { Alert, Badge, Button, Card, DataTable, EmptyState, Input, Modal, OptionCard, Stepper, type Column } from './ui';
+import { Alert, Badge, Button, Card, DataTable, EmptyState, Input, Modal, OptionCard, PaymentResultModal, Stepper, type Column, type PaymentResult } from './ui';
 import { formatNumber, formatUGX } from '../lib/format';
 import { getStoredUser } from '../lib/user';
-import { LOAN_PERIODS, formatRate, getLoanPayback, getLoanRate, isReducedRate, reducedRate } from '../lib/loanRates';
+import { LOAN_PERIODS, formatRate, getLoanPayback, getLoanRate, isReducedRate, periodLabel, reducedRate } from '../lib/loanRates';
 import type { LoanPayment } from '../types';
 
 interface LoanSectionProps {
@@ -39,6 +39,7 @@ const LoanSection: React.FC<LoanSectionProps> = ({ loanBalance, daysLeft, totalB
   const [formError, setFormError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [eligibilityNotice, setEligibilityNotice] = useState(false);
+  const [payResult, setPayResult] = useState<PaymentResult | null>(null);
 
   const maxLoanAmount = totalBalance * 3;
   const phoneNumber = getStoredUser().phone_number || 'Not found';
@@ -128,15 +129,33 @@ const LoanSection: React.FC<LoanSectionProps> = ({ loanBalance, daysLeft, totalB
     try {
       setLoading(true);
       setFormError(null);
-      const response = await PaymentHelper.payLoan({ user_id: userId, amount: payAmount });
+      const phone = getStoredUser().phone_number || 'your phone';
+      setPayResult({ state: 'waiting', title: 'Contacting Relworx…', message: `Requesting ${formatUGX(payAmount)} from ${phone}.` });
+      const response = await PaymentHelper.payLoan({
+        user_id: userId,
+        amount: payAmount,
+        onUpdate: () =>
+          setPayResult({
+            state: 'waiting',
+            title: 'Check your phone',
+            message: `Enter your Mobile Money PIN on ${phone} to approve ${formatUGX(payAmount)}. We will show the result here.`,
+          }),
+      });
+      const details: [string, string][] = [['Amount', formatUGX(payAmount)], ['Phone', phone]];
+      if (response.reference) details.push(['Reference', response.reference]);
       if (response.status === 'success') {
         await creditScore.refresh();
         setSuccess(`Your payment of ${formatUGX(payAmount)} was received.`);
+        setPayResult({ state: 'success', title: 'Loan payment received', message: `${formatUGX(payAmount)} has been paid towards your loan.`, relworxMessage: response.relworxMessage, details });
+      } else if (response.status === 'pending') {
+        setPayResult({ state: 'pending', message: response.message || 'Relworx has not confirmed this payment yet.', relworxMessage: response.relworxMessage, details });
       } else {
         setFormError(response.message || 'Failed to pay the loan. Please try again.');
+        setPayResult({ state: 'error', title: 'Loan payment not completed', message: response.message || 'Failed to pay the loan.', relworxMessage: response.relworxMessage, details });
       }
     } catch (error) {
       setFormError('An error occurred. Please try again.');
+      setPayResult({ state: 'error', title: 'Loan payment not completed', message: 'An error occurred. Please try again.' });
       console.error('[LoanSection] Pay loan error:', error);
     } finally {
       setLoading(false);
@@ -172,7 +191,7 @@ const LoanSection: React.FC<LoanSectionProps> = ({ loanBalance, daysLeft, totalB
               error={loanAmount !== undefined && loanAmount > maxLoanAmount ? `Maximum is ${formatUGX(maxLoanAmount)}` : undefined}
               autoFocus
             />
-            {savings > 0 && (
+            {savings > 0 && !reduced && (
               <p className="text-xs text-slate-500">
                 Borrow up to {formatUGX(savings)} (your savings) to get reduced rates from {formatRate(reducedRate(30))}.
               </p>
@@ -180,14 +199,14 @@ const LoanSection: React.FC<LoanSectionProps> = ({ loanBalance, daysLeft, totalB
             {loanAmount !== undefined && loanAmount > 0 && (
               <div className="rounded-xl border border-slate-200">
                 <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Estimated payback</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{reduced ? 'Your reduced-rate payback' : 'Estimated payback'}</p>
                   {reduced && <Badge tone="accent">Reduced rate</Badge>}
                 </div>
                 <ul className="divide-y divide-slate-100">
                   {LOAN_PERIODS.map((period) => (
                     <li key={period} className="flex items-center justify-between px-4 py-2.5 text-sm">
                       <span className="text-slate-600">
-                        {period} days <span className="text-slate-400">· {formatRate(rateFor(period))} interest</span>
+                        {periodLabel(period)} <span className="text-slate-400">· {formatRate(rateFor(period))} interest</span>
                       </span>
                       <span className="font-semibold text-slate-900 tabular-nums">
                         {formatUGX(calculateTotalPaybackForPeriod(period))}
@@ -209,7 +228,7 @@ const LoanSection: React.FC<LoanSectionProps> = ({ loanBalance, daysLeft, totalB
                 selected={loanPeriod === period}
                 onSelect={() => setLoanPeriod(period)}
                 icon={<CalendarClock className="h-5 w-5" />}
-                title={`${period} days`}
+                title={periodLabel(period)}
                 description={`${formatRate(rateFor(period))} interest${reduced ? ' · reduced rate' : ''}`}
                 meta={formatUGX(calculateTotalPaybackForPeriod(period))}
               />
@@ -225,7 +244,7 @@ const LoanSection: React.FC<LoanSectionProps> = ({ loanBalance, daysLeft, totalB
             <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200">
               {[
                 ['Amount', formatUGX(loanAmount)],
-                ['Loan period', `${loanPeriod} ${loanPeriod > 1 ? 'days' : 'day'}`],
+                ['Loan period', periodLabel(loanPeriod)],
                 ['Interest rate', `${formatRate(rateFor(loanPeriod))}${reduced ? ' (reduced)' : ''}`],
               ].map(([k, v]) => (
                 <div key={k} className="flex items-center justify-between px-4 py-3 text-sm">
@@ -418,6 +437,14 @@ const LoanSection: React.FC<LoanSectionProps> = ({ loanBalance, daysLeft, totalB
           />
         </div>
       </Modal>
+      <PaymentResultModal
+        result={payResult}
+        onClose={() => {
+          const done = payResult?.state === 'success';
+          setPayResult(null);
+          if (done) window.location.reload();
+        }}
+      />
     </>
   );
 };

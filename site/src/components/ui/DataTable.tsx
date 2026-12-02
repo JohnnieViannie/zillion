@@ -13,6 +13,8 @@ export interface Column<T> {
   primary?: boolean;
   /** Rendered as the card footer on small screens (e.g. row actions). */
   actions?: boolean;
+  /** Only shown in the desktop table; left out of the mobile cards. */
+  desktopOnly?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -52,7 +54,7 @@ export default function DataTable<T>({
 
   const primary = columns.filter((c) => c.primary);
   const actions = columns.filter((c) => c.actions);
-  const details = columns.filter((c) => !c.primary && !c.actions);
+  const details = columns.filter((c) => !c.primary && !c.actions && !c.desktopOnly);
 
   return (
     <div className={className}>
@@ -104,7 +106,7 @@ export default function DataTable<T>({
           <li
             key={rowKey(row, i)}
             onClick={onRowClick ? () => onRowClick(row) : undefined}
-            className={cn('space-y-3 px-4 py-4', onRowClick && 'cursor-pointer active:bg-slate-50')}
+            className={cn('space-y-3 px-4 py-4 transition-colors', onRowClick && 'cursor-pointer active:bg-slate-100')}
           >
             {primary.length > 0 && (
               <div className="space-y-1">

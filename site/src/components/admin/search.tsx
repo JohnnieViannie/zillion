@@ -1,159 +1,171 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Mail, Phone, Search, Trophy } from 'lucide-react';
-import { Alert, Avatar, Button, DataTable, EmptyState, Modal, type Column } from '../ui';
-import { formatUGX } from '../../lib/format';
+import { Coins } from 'lucide-react';
+import { Alert, DataTable, EmptyState, Skeleton, type Column } from '../ui';
+import { cn, formatUGX, formatWhen } from '../../lib/format';
+import { SERVER_URL } from '../../lib/user';
 
 type Row = { id?: string | number; amount: number | string; created: string; transaction_type?: string };
 
-const SearchBar: React.FC = () => {
-  const [searchInput, setSearchInput] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [showModal, setShowModal] = useState<boolean>(false);
-
-  const [userData, setUserData] = useState<{
+export interface MemberProfile {
+  user_id: number;
+  userDetails: {
+    user_id?: number | string;
     first_name?: string;
     last_name?: string;
     email?: string;
     phone_number?: string;
     profile_picture?: string;
-  } | null>(null);
-  const [totalDeposit, setTotalDeposit] = useState<string>('');
-  const [totalWithdraw, setTotalWithdraw] = useState<string>('');
-  const [totalBalance, setTotalBalance] = useState<string>('');
-  const [loanTaken, setTaken] = useState<string>('');
-  const [totalInterest, setTotalInterest] = useState<number>(0);
-  const [loanBalance, setLoanBalance] = useState<number>(0);
-  const [rank, setRank] = useState<{ rank: string } | null>(null);
-  const [transactions, setTransactions] = useState<Row[]>([]);
-  const [loans, setLoans] = useState<Row[]>([]);
-
-  const handleSearch = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (searchInput) {
-      setError(null);
-      setLoading(true);
-      setUserData(null);
-
-      axios
-        .post('https://zillioncapital.app/server/search.php', { query: searchInput })
-        .then((response) => {
-          const data = response.data.data;
-          setUserData(data.userDetails);
-          setTotalDeposit(data.total_deposit);
-          setTotalWithdraw(data.total_withdraw);
-          setTotalBalance(data.total_balance);
-          setTaken(data.total_loan);
-          setTotalInterest(data.total_intrest);
-          setLoanBalance(data.loan_balance);
-          setRank(data.rank.currentUser);
-          setTransactions(data.transactions || []);
-          setLoans(data.paidLoan || []);
-          setLoading(false);
-          setShowModal(true);
-        })
-        .catch(() => {
-          setError('User not found. Please try again.');
-          setLoading(false);
-        });
-    } else {
-      setError('Please enter a valid email or phone number');
-    }
   };
+  total_deposit: number | string;
+  total_withdraw: number | string;
+  total_balance: number | string;
+  total_intrest: number | string;
+  total_loan: number | string;
+  loan_balance: number | string;
+  rank?: { currentUser?: { rank: string } | null } | null;
+  interest_by_year?: { year: number | null; amount: number; payouts: number }[];
+  interest_payouts?: { amount: number; created: string; year: number | null }[];
+  transactions?: Row[];
+  loans_paid?: Row[];
+}
 
-  const fullName = userData ? `${userData.first_name ?? ''} ${userData.last_name ?? ''}`.trim() : '';
+type Match = { user_id: number | string; first_name: string; last_name: string; phone_number: string; email: string };
 
-  const stats = [
-    { label: 'Total balance', value: formatUGX(totalBalance) },
-    { label: 'Total deposits', value: formatUGX(totalDeposit) },
-    { label: 'Withdrawals', value: formatUGX(totalWithdraw) },
-    { label: 'Interest', value: formatUGX(totalInterest) },
-    { label: 'Total loans', value: formatUGX(loanTaken) },
-    { label: 'Loan balance', value: formatUGX(loanBalance) },
-  ];
+type LookupResult =
+  | { kind: 'found'; profile: MemberProfile }
+  | { kind: 'multiple'; matches: Match[] }
+  | { kind: 'error'; message: string };
 
-  const loanColumns: Column<Row>[] = [
-    { key: 'date', header: 'Date', primary: true, render: (r) => <span className="font-medium text-slate-900">{r.created}</span> },
-    { key: 'amount', header: 'Amount', align: 'right', render: (r) => formatUGX(r.amount) },
-  ];
-  const txColumns: Column<Row>[] = [
-    { key: 'date', header: 'Date', primary: true, render: (r) => <span className="font-medium text-slate-900">{r.created}</span> },
-    { key: 'type', header: 'Type', render: (r) => <span className="capitalize">{r.transaction_type}</span> },
-    { key: 'amount', header: 'Amount', align: 'right', render: (r) => formatUGX(r.amount) },
-  ];
+/** Look a member up by email / phone / name (`query`) or directly by `user_id`. */
+export async function lookupMember(payload: { query?: string; user_id?: number | string }): Promise<LookupResult> {
+  try {
+    const { data } = await axios.post(`${SERVER_URL}/search.php`, payload);
+    if (data?.status === 'success' && data.data?.userDetails) return { kind: 'found', profile: data.data };
+    if (data?.status === 'multiple') return { kind: 'multiple', matches: data.matches ?? [] };
+    return { kind: 'error', message: data?.message || 'Member not found.' };
+  } catch (err) {
+    const message = axios.isAxiosError(err) ? err.response?.data?.message : undefined;
+    return { kind: 'error', message: message || 'Could not reach the server. Please try again.' };
+  }
+}
+
+type Payout = NonNullable<MemberProfile['interest_payouts']>[number];
+
+const payoutColumns: Column<Payout>[] = [
+  { key: 'date', header: 'Credited on', primary: true, render: (p) => <span className="font-medium text-slate-900">{formatWhen(p.created)}</span> },
+  { key: 'amount', header: 'Interest', align: 'right', render: (p) => <span className="font-semibold tabular-nums text-accent-700">{formatUGX(p.amount)}</span> },
+];
+
+/** Interest credited to a member, one year at a time (pick 2026, 2025, … or All years). */
+export const InterestByYear: React.FC<{ profile: MemberProfile }> = ({ profile }) => {
+  const years = profile.interest_by_year ?? [];
+  const payouts = profile.interest_payouts ?? [];
+  const [year, setYear] = useState<number | null | 'all'>(years[0]?.year ?? 'all');
+
+  const total = years.reduce((s, y) => s + Number(y.amount || 0), 0);
+  const picked = year === 'all' ? null : years.find((y) => y.year === year);
+  const rows = year === 'all' ? payouts : payouts.filter((p) => p.year === year);
 
   return (
-    <div>
-      <form onSubmit={handleSearch} className="flex w-full max-w-md gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search by email or phone number"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            className="form-input block h-10 w-full rounded-xl border-slate-300 pl-10 text-sm shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
-          />
-        </div>
-        <Button type="submit" loading={loading}>
-          Search
-        </Button>
-      </form>
-      {error && <Alert tone="error" className="mt-3 max-w-md">{error}</Alert>}
-
-      <Modal open={showModal && !!userData} onClose={() => setShowModal(false)} title="Member profile" size="xl">
-        {userData && (
-          <div className="space-y-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              <Avatar path={userData.profile_picture} name={fullName} size="xl" />
-              <div className="min-w-0 flex-1">
-                <p className="font-display text-xl font-bold text-slate-900">{fullName}</p>
-                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-500">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Mail className="h-4 w-4" />
-                    {userData.email}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Phone className="h-4 w-4" />
-                    {userData.phone_number}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Trophy className="h-4 w-4" />
-                    Rank {rank ? rank.rank : 'N/A'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {stats.map((s) => (
-                <div key={s.label} className="rounded-xl border border-slate-200 p-4">
-                  <p className="text-xs font-medium text-slate-500">{s.label}</p>
-                  <p className="mt-1 truncate font-display text-base font-bold text-slate-900">{s.value}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div>
-                <h4 className="mb-2 text-sm font-semibold text-slate-900">Loan payments</h4>
-                <div className="overflow-hidden rounded-xl border border-slate-200">
-                  <DataTable columns={loanColumns} rows={loans} empty={<EmptyState title="No loan payments" />} />
-                </div>
-              </div>
-              <div>
-                <h4 className="mb-2 text-sm font-semibold text-slate-900">Recent transactions</h4>
-                <div className="overflow-hidden rounded-xl border border-slate-200">
-                  <DataTable columns={txColumns} rows={transactions} empty={<EmptyState title="No transactions" />} />
-                </div>
-              </div>
-            </div>
+    <div className="rounded-xl border border-slate-200 p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <Coins className="h-4 w-4 text-accent-600" />
+        <h4 className="text-sm font-semibold text-slate-900">Interest by year</h4>
+      </div>
+      {years.length === 0 ? (
+        <p className="text-sm text-slate-500">No interest has been credited to this member yet.</p>
+      ) : (
+        <>
+          <div className="mb-4 flex flex-wrap gap-2">
+            {[...years.map((y) => y.year), 'all' as const].map((y) => (
+              <button
+                key={String(y)}
+                type="button"
+                onClick={() => setYear(y)}
+                aria-pressed={year === y}
+                className={cn(
+                  'rounded-full px-3 py-1.5 text-sm font-medium ring-1 ring-inset transition',
+                  year === y ? 'bg-accent-600 text-white ring-accent-600' : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50',
+                )}
+              >
+                {y === 'all' ? 'All years' : y === null ? 'Undated' : y}
+              </button>
+            ))}
           </div>
-        )}
-      </Modal>
+          <div className="mb-4 rounded-xl bg-accent-50 p-4 ring-1 ring-inset ring-accent-600/20">
+            <p className="text-xs font-medium text-slate-500">
+              {year === 'all' ? 'All interest credited' : `Interest credited in ${year === null ? 'undated payouts' : year}`}
+            </p>
+            <p className="mt-1 font-display text-2xl font-bold text-accent-700">{formatUGX(picked ? picked.amount : total)}</p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {rows.length} payout{rows.length === 1 ? '' : 's'}
+            </p>
+          </div>
+          <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200">
+            <DataTable columns={payoutColumns} rows={rows} empty={<EmptyState title="No payouts" />} />
+          </div>
+        </>
+      )}
     </div>
   );
 };
 
-export default SearchBar;
+/** The six headline numbers for a member. */
+export const MemberStats: React.FC<{ profile: MemberProfile }> = ({ profile }) => {
+  const stats = [
+    { label: 'Total balance', value: formatUGX(profile.total_balance) },
+    { label: 'Total deposits', value: formatUGX(profile.total_deposit) },
+    { label: 'Withdrawals', value: formatUGX(profile.total_withdraw) },
+    { label: 'Interest', value: formatUGX(profile.total_intrest) },
+    { label: 'Current loan', value: formatUGX(profile.total_loan) },
+    { label: 'Loan balance', value: formatUGX(profile.loan_balance) },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {stats.map((s) => (
+        <div key={s.label} className="rounded-xl border border-slate-200 p-4">
+          <p className="text-xs font-medium text-slate-500">{s.label}</p>
+          <p className="mt-1 truncate font-display text-base font-bold text-slate-900">{s.value}</p>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Loads a member's numbers by user_id (used on the member page). */
+export const MemberSummary: React.FC<{ userId: number | string }> = ({ userId }) => {
+  const [profile, setProfile] = useState<MemberProfile | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    setProfile(null);
+    setError('');
+    lookupMember({ user_id: userId }).then((r) => {
+      if (!live) return;
+      if (r.kind === 'found') setProfile(r.profile);
+      else setError(r.kind === 'error' ? r.message : 'Member not found.');
+    });
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+
+  if (error) return <Alert tone="error">{error}</Alert>;
+  if (!profile) {
+    return (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <Skeleton key={i} className="h-[74px] rounded-xl" />
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-6">
+      <MemberStats profile={profile} />
+      <InterestByYear profile={profile} />
+    </div>
+  );
+};

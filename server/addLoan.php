@@ -32,7 +32,7 @@ header('Content-Type: application/json');
         $period = (int) filter_var($input['period'], FILTER_SANITIZE_NUMBER_INT);
 
         if ((float) $amount <= 0 || !array_key_exists($period, loanStandardRates())) {
-            echo json_encode(['status' => 'error', 'message' => 'Choose a valid amount and a 30, 90 or 180 day plan.']);
+            echo json_encode(['status' => 'error', 'message' => 'Choose a valid amount and a 1, 2, 3 or 6 month plan.']);
             exit;
         }
 

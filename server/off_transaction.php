@@ -17,7 +17,7 @@ try {
         $relworx_response['internal_reference'] ?? null,
         $data['msisdn'],
         $data['currency'],
-        'relworx', // provider
+        $data['provider'] ?? 'relworx', // provider
         0, // charge (set as needed)
         0  // processed (set as needed)
     ]);

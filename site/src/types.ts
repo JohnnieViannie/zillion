@@ -4,6 +4,8 @@ export interface Transaction {
   transaction_type: string;
   type?: string;
   created: string;
+  /** 'relworx' or 'cash' on deposit rows. */
+  channel?: string | null;
 }
 
 export interface Saver {
@@ -43,6 +45,8 @@ export interface UserDashboardData {
   total_loan: number;
   loan_balance: number;
   total_intrest: number;
+  interest_by_year?: { year: number | null; amount: number; payouts: number }[];
+  interest_payouts?: { amount: number; created: string; year: number | null }[];
   userDetails: Record<string, unknown>;
   transactions: Transaction[];
   days_left: number;
@@ -64,19 +68,32 @@ export interface WithdrawWindow {
   server_now: string;
 }
 
-export interface WithdrawScheduleRow {
-  cycle: WithdrawCycle;
+export type WithdrawScheduleRow = {
+  cycle: "april" | "october";
   opens_at: string | null;
   closes_at: string | null;
-  is_open: boolean;
+  withdrawals_enabled: boolean; // ← new
   member_count: number;
-}
+};
 
 export interface WithdrawScheduleResponse {
   status: 'success' | 'error';
   message?: string;
   schedule?: WithdrawScheduleRow[];
   server_now?: string;
+}
+
+export interface DepositRow {
+  id: number | string;
+  user_id: number | string;
+  first_name: string;
+  last_name: string;
+  phone_number: string;
+  profile_picture?: string | null;
+  withdraw_cycle: WithdrawCycle;
+  amount: number | string;
+  created: string;
+  channel?: string | null;
 }
 
 export interface WithdrawalRow {
@@ -109,6 +126,9 @@ export interface AdminUser {
   total_savings: number;
   phone_number: string;
   withdraw_cycle?: WithdrawCycle;
+  total_interest?: number;
+  /** People in this member's group (members table). */
+  members?: { id?: number | string; full_name?: string; email?: string; phone?: string }[];
 }
 
 export interface MemberLoan {
@@ -307,4 +327,51 @@ export interface GroupMembersResponse {
   members?: GroupMember[];
   total_non_allocated?: number | string;
   total_non_allocated_withdraw?: number | string;
+}
+
+/** One line of the "How these numbers are made" breakdown (server: stats_lib.php). */
+export interface StatPart {
+  key: string;
+  label: string;
+  value: number;
+  how: string;
+}
+
+export interface InterestYear {
+  label: string;
+  from: string;
+  to: string;
+  complete: boolean;
+  interest_earned: number;
+  loan_interest: number;
+  investment_income: number;
+  expenses: number;
+  interest_paid_to_members: number | null;
+  closing_savings: number;
+  rate: number;
+  paid_rate: number | null;
+}
+
+export interface InterestRate {
+  allTime: number;
+  thisYear: number;
+  lastYear: number | null;
+  lastYearPaid: number | null;
+  lastYearLabel: string | null;
+}
+
+export interface AdminStats {
+  cycle: WithdrawCycle | null;
+  asOf: string;
+  year: { from: string; to: string; label: string };
+  members: { total: number; savers: number; joined_year: number };
+  memberSavings: number;
+  interestAvailable: number;
+  cashAtHand: number;
+  allTime: { deposits: number; deposit_count: number; withdrawals_cash: number; withdrawal_count: number };
+  interestRate: InterestRate;
+  history: InterestYear[];
+  parts: StatPart[];
+  thisYear: { deposits: number; deposit_count: number; interest_earned: number; expenses: number };
+  loans: { ongoing: number; pending: number; balance: number; principal: number };
 }

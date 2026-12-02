@@ -49,6 +49,28 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                 $userPhone = '+' . ltrim($userPhone, '+');
             }
 
+            // Offline: cash already taken by hand. Record it only, no mobile money payout.
+            if (($data['method'] ?? 'online') === 'offline') {
+                $reference = substr(md5(uniqid('offline_admin', true)), 0, 20);
+                $data['user_id'] = 2;
+                $data['type'] = 'admin_withdrawal_offline';
+                $data['amount'] = $amount;
+                $data['status'] = 'success';
+                $data['reference'] = $reference;
+                $data['msisdn'] = $userPhone;
+                $data['currency'] = 'UGX';
+                $data['provider'] = 'offline';
+                $relworx_response = ['message' => 'Offline admin withdrawal (cash)', 'internal_reference' => null];
+                include 'off_transaction.php';
+
+                echo json_encode([
+                    'status' => 'success',
+                    'message' => 'Offline withdrawal of UGX ' . number_format((float) $amount) . ' recorded. No money was sent.',
+                    'user_name' => $userName,
+                ]);
+                exit;
+            }
+
             // Prepare payment API call
             $account_no = 'REL4F0B5510CF';
             $api_key = '5a45e516458d74.zwsjHt9bULeBfrzWWTPhdg';
@@ -65,7 +87,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                 'description' => $description
             ]);
 
+            require_once __DIR__ . '/relworx_lib.php';
             $ch = curl_init('https://payments.relworx.com/api/mobile-money/send-payment');
+            relworx_set_timeouts($ch);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($ch, CURLOPT_POST, true);
             curl_setopt($ch, CURLOPT_HTTPHEADER, [
@@ -83,7 +107,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             if ($curl_error || !$payment_result || !isset($payment_result['success']) || !$payment_result['success']) {
                 echo json_encode([
                     'status' => 'error',
-                    'message' => 'Payment API failed or returned unsuccessful response',
+                    'message' => relworx_error_message($payment_result, $curl_error, $api_response),
                     'payment_response' => $payment_result,
                     'payment_error' => $curl_error
                 ]);
@@ -110,6 +134,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                     'status' => 'success',
                     'message' => 'Withdrawal of UGX ' . number_format($amount) . ' sent to ' . $userPhone . ' successfully',
                     'user_name' => $userName,
+                    'relworx_message' => relworx_success_message($payment_result),
+                    'reference' => $reference,
                     'payment_response' => $payment_result
                 ]);
                 

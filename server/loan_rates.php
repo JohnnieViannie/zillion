@@ -5,12 +5,12 @@
 
 function loanStandardRates()
 {
-    return [30 => 0.04, 90 => 0.10, 180 => 0.15];
+    return [30 => 0.04, 60 => 0.07, 90 => 0.10, 180 => 0.15];
 }
 
 function loanReducedRates()
 {
-    return [30 => 0.03, 90 => 0.08, 180 => 0.12];
+    return [30 => 0.03, 60 => 0.05, 90 => 0.08, 180 => 0.12];
 }
 
 function memberSavings(PDO $pdo, $userId)

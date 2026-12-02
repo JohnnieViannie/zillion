@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { ArrowLeftRight, ArrowUpFromLine, Search } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Search } from 'lucide-react';
 import { PageHeader } from '../layout/DashboardLayout';
 import { Alert, Badge, Button, Card, CardFooter, DataTable, EmptyState, type Column, type Tone } from '../ui';
 import PersonCell from './PersonCell';
-import { cn, toNumber, formatNumber, formatUGX } from '../../lib/format';
+import { channelLabel, cn, toNumber, formatNumber, formatUGX, formatWhen } from '../../lib/format';
 import { SERVER_URL } from '../../lib/user';
 import { cycleLabel } from '../../lib/withdrawSchedule';
-import type { WithdrawalRow, WithdrawCycle } from '../../types';
+import type { DepositRow, WithdrawalRow, WithdrawCycle } from '../../types';
 
 interface Transaction {
   id: string;
@@ -42,6 +43,8 @@ const typeMapping: Record<string, { label: string; tone: Tone }> = {
   loan_user: { label: 'Loan payment', tone: 'brand' },
   'loan payment': { label: 'Loan payment', tone: 'brand' },
   investment: { label: 'Investment', tone: 'amber' },
+  admin_withdrawal: { label: 'Admin withdrawal', tone: 'rose' },
+  admin_withdrawal_offline: { label: 'Admin withdrawal (offline)', tone: 'rose' },
 };
 
 const statusMapping: Record<string, { label: string; tone: Tone }> = {
@@ -114,8 +117,8 @@ function WithdrawalsList() {
       primary: true,
       render: (w) => <PersonCell firstName={w.first_name} lastName={w.last_name} picture={w.profile_picture} subtitle={w.phone_number} />,
     },
-    { key: 'cycle', header: 'Cycle', render: (w) => <Badge tone={w.withdraw_cycle === 'april' ? 'sky' : 'brand'}>{cycleLabel(w.withdraw_cycle)}</Badge> },
-    { key: 'date', header: 'Date', render: (w) => <span className="text-slate-500">{w.created}</span> },
+    { key: 'cycle', header: 'Cycle', render: (w) => <Badge tone={w.withdraw_cycle === 'april' ? 'sky' : 'amber'}>{cycleLabel(w.withdraw_cycle)}</Badge> },
+    { key: 'date', header: 'Date', render: (w) => <span className="text-slate-500">{formatWhen(w.created)}</span> },
     { key: 'to', header: 'Sent to', render: (w) => <span className="text-slate-500">{w.mm || '—'}</span> },
     {
       key: 'status',
@@ -159,24 +162,13 @@ function WithdrawalsList() {
             }}
             placeholder="Filter by name, phone, status…"
           />
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 text-sm">
-            {(['all', 'april', 'october'] as const).map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => {
-                  setCycle(c);
-                  setVisibleCount(PAGE);
-                }}
-                className={cn(
-                  'rounded-lg px-3 py-1.5 font-medium transition',
-                  cycle === c ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800',
-                )}
-              >
-                {c === 'all' ? 'All cycles' : cycleLabel(c)}
-              </button>
-            ))}
-          </div>
+          <CycleChips
+            value={cycle}
+            onChange={(c) => {
+              setCycle(c);
+              setVisibleCount(PAGE);
+            }}
+          />
         </div>
         <DataTable
           columns={columns}
@@ -206,21 +198,158 @@ function WithdrawalsList() {
   );
 }
 
-type Tab = 'mobile-money' | 'withdrawals';
+function CycleChips({ value, onChange }: { value: 'all' | WithdrawCycle; onChange: (c: 'all' | WithdrawCycle) => void }) {
+  return (
+    <div className="inline-flex rounded-xl bg-slate-100 p-1 text-sm">
+      {(['all', 'april', 'october'] as const).map((c) => (
+        <button
+          key={c}
+          type="button"
+          onClick={() => onChange(c)}
+          className={cn(
+            'rounded-lg px-3 py-1.5 font-medium transition',
+            value === c ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800',
+          )}
+        >
+          {c === 'all' ? 'All cycles' : cycleLabel(c)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Every savings deposit across all members (opened from the Member savings card). */
+function DepositsList() {
+  const [rows, setRows] = useState<DepositRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [cycle, setCycle] = useState<'all' | WithdrawCycle>('all');
+  const [visibleCount, setVisibleCount] = useState(PAGE);
+
+  useEffect(() => {
+    axios
+      .get(`${SERVER_URL}/deposits_list.php`)
+      .then(({ data }) => {
+        if (data.status === 'success') setRows(data.deposits ?? []);
+        else setError(data.message || 'Could not load savings.');
+      })
+      .catch(() => setError('Network error. Please try again.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter((d) => {
+      if (cycle !== 'all' && (d.withdraw_cycle ?? 'october') !== cycle) return false;
+      if (!q) return true;
+      return [`${d.first_name ?? ''} ${d.last_name ?? ''}`, d.phone_number, d.created].some((v) =>
+        String(v ?? '').toLowerCase().includes(q),
+      );
+    });
+  }, [rows, query, cycle]);
+
+  const total = filtered.reduce((sum, d) => sum + toNumber(d.amount), 0);
+  const visible = filtered.slice(0, visibleCount);
+
+  const columns: Column<DepositRow>[] = [
+    {
+      key: 'member',
+      header: 'Member',
+      primary: true,
+      render: (d) => <PersonCell firstName={d.first_name} lastName={d.last_name} picture={d.profile_picture} subtitle={d.phone_number} />,
+    },
+    { key: 'cycle', header: 'Cycle', render: (d) => <Badge tone={d.withdraw_cycle === 'april' ? 'sky' : 'amber'}>{cycleLabel(d.withdraw_cycle)}</Badge> },
+    { key: 'via', header: 'Via', render: (d) => <span className="text-slate-600">{channelLabel(d.channel) ?? '—'}</span> },
+    { key: 'date', header: 'Date', render: (d) => <span className="text-slate-500">{formatWhen(d.created)}</span> },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'right',
+      render: (d) => <span className="font-semibold tabular-nums text-emerald-700">+ {formatUGX(d.amount)}</span>,
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {error && <Alert tone="error">{error}</Alert>}
+
+      <Card className="grid divide-y divide-slate-100 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+        <div className="px-5 py-4">
+          <p className="text-sm text-slate-500">Deposits shown</p>
+          <p className="mt-1 font-display text-xl font-bold tracking-tight text-slate-900 tabular-nums">{formatNumber(filtered.length)}</p>
+        </div>
+        <div className="px-5 py-4">
+          <p className="text-sm text-slate-500">Total saved</p>
+          <p className="mt-1 font-display text-xl font-bold tracking-tight text-slate-900 tabular-nums">{formatUGX(total)}</p>
+        </div>
+      </Card>
+
+      <Card className="overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <SearchInput
+            value={query}
+            onChange={(v) => {
+              setQuery(v);
+              setVisibleCount(PAGE);
+            }}
+            placeholder="Filter by name, phone, date…"
+          />
+          <CycleChips
+            value={cycle}
+            onChange={(c) => {
+              setCycle(c);
+              setVisibleCount(PAGE);
+            }}
+          />
+        </div>
+        <DataTable
+          columns={columns}
+          rows={visible}
+          rowKey={(d) => d.id}
+          loading={loading}
+          empty={
+            <EmptyState
+              icon={<ArrowDownToLine className="h-6 w-6" />}
+              title={query || cycle !== 'all' ? 'No matching savings' : 'No savings yet'}
+              description="Member deposits appear here as they are made."
+            />
+          }
+        />
+        <CardFooter>
+          <span className="text-sm text-slate-500">
+            Showing {visible.length} of {filtered.length}
+          </span>
+          {visible.length < filtered.length && (
+            <Button variant="outline" size="sm" onClick={() => setVisibleCount((c) => c + PAGE)}>
+              Load more
+            </Button>
+          )}
+        </CardFooter>
+      </Card>
+    </div>
+  );
+}
+
+const TABS = [
+  ['savings', 'Savings'],
+  ['withdrawals', 'Withdrawals'],
+  ['mobile-money', 'Mobile money'],
+] as const;
+type Tab = (typeof TABS)[number][0];
 
 const TransactionList: React.FC = () => {
-  const [tab, setTab] = useState<Tab>('mobile-money');
+  // The tab lives in the URL (?tab=savings) so overview cards can link straight to it and Back works.
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('tab');
+  const tab: Tab = TABS.some(([id]) => id === requested) ? (requested as Tab) : 'mobile-money';
+  const setTab = (id: Tab) => setParams({ tab: id }, { replace: true });
 
   return (
     <>
-      <PageHeader title="All transactions" description="Mobile money activity and every member withdrawal across the platform." />
-      <div className="mb-4 inline-flex rounded-xl bg-slate-100 p-1 text-sm">
-        {(
-          [
-            ['mobile-money', 'Mobile money'],
-            ['withdrawals', 'Withdrawals'],
-          ] as const
-        ).map(([id, label]) => (
+      <PageHeader title="All transactions" description="Savings, withdrawals and mobile money activity across the platform." />
+      <div className="mb-4 inline-flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1 text-sm">
+        {TABS.map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -234,7 +363,7 @@ const TransactionList: React.FC = () => {
           </button>
         ))}
       </div>
-      {tab === 'mobile-money' ? <MobileMoneyList /> : <WithdrawalsList />}
+      {tab === 'savings' ? <DepositsList /> : tab === 'withdrawals' ? <WithdrawalsList /> : <MobileMoneyList />}
     </>
   );
 };
@@ -302,7 +431,8 @@ function MobileMoneyList() {
         return <Badge tone={m?.tone ?? 'slate'}>{m?.label ?? t.transaction_type}</Badge>;
       },
     },
-    { key: 'date', header: 'Date', render: (t) => <span className="text-slate-500">{t.created}</span> },
+    { key: 'date', header: 'Date', render: (t) => <span className="text-slate-500">{formatWhen(t.created)}</span> },
+    { key: 'via', header: 'Via', render: (t) => <span className="text-slate-600">{channelLabel(t.provider) ?? '—'}</span> },
     {
       key: 'amount',
       header: 'Amount',

@@ -140,10 +140,8 @@ try {
     }
 
     // 6. Fetch transactions
-    $stmt = $pdo->prepare("SELECT * FROM transaction WHERE user_id = :user_id ORDER BY id DESC LIMIT 6");
-    $stmt->bindParam(':user_id', $userId, PDO::PARAM_INT);
-    $stmt->execute();
-    $transactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    require_once __DIR__ . '/channel_lib.php';
+    $transactions = zillion_member_transactions($pdo, $userId, 6);
 
     // 7. Get notifications
     $query = "SELECT n.id, n.note, CASE WHEN rn.status = 1 THEN 'read' ELSE 'unread' END AS status FROM note n LEFT JOIN read_note rn ON n.id = rn.note_id AND rn.user_id = :user_id ORDER BY n.id DESC LIMIT 5";
